@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend } from 'recharts'
 import { getCategoryTotals, filterByMember, formatKRW } from '@/lib/data'
 import { SlidersHorizontal, X, Check } from 'lucide-react'
+import TransactionItem from '@/app/components/TransactionItem'
 
 const COLORS = ['#3182f6', '#1b9e75', '#f59e0b', '#f04452', '#8b5cf6', '#06b6d4', '#6b7684', '#ff6b00']
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
@@ -29,8 +30,11 @@ function MonthSelector({ year, monthIdx, onChange, label }) {
   )
 }
 
-export default function AnalysisScreen({ transactions }) {
+export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
   const now = new Date()
+
+  // 카테고리 상세 모달
+  const [categoryModal, setCategoryModal] = useState(null) // { name, icon, list }
 
   // 탭: 'overview' | 'compare'
   const [tab, setTab] = useState('overview')
@@ -202,7 +206,14 @@ export default function AnalysisScreen({ transactions }) {
                   {categoryTotals.map((cat, i) => {
                     const pct = totalExpense > 0 ? Math.round((cat.amount / totalExpense) * 100) : 0
                     return (
-                      <div key={cat.name}>
+                      <div
+                        key={cat.name}
+                        onClick={() => {
+                          const list = expenses.filter(t => t.category === cat.name)
+                          setCategoryModal({ name: cat.name, list })
+                        }}
+                        style={{ cursor: 'pointer' }}
+                      >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <div style={{ width: 8, height: 8, borderRadius: '50%', background: COLORS[i % COLORS.length], flexShrink: 0 }} />
@@ -387,6 +398,42 @@ export default function AnalysisScreen({ transactions }) {
             })}
           </div>
         </>
+      )}
+
+      {/* ── 카테고리 상세 모달 ── */}
+      {categoryModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => setCategoryModal(null)}>
+          <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 430, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
+            <div style={{ padding: '20px 20px 8px', borderBottom: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <span style={{ fontSize: 16, fontWeight: 700 }}>{categoryModal.name}</span>
+                <button onClick={() => setCategoryModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                  <X size={22} />
+                </button>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', paddingBottom: 12 }}>
+                총 {categoryModal.list.length}건 · {formatKRW(categoryModal.list.reduce((s, t) => s + Math.abs(t.amount), 0))}
+              </div>
+            </div>
+            <div style={{ overflowY: 'auto', flex: 1, paddingBottom: 20 }}>
+              {categoryModal.list.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px 0', fontSize: 13, color: 'var(--text-secondary)' }}>내역이 없어요</div>
+              ) : (
+                categoryModal.list.map(tx => (
+                  <TransactionItem
+                    key={tx.id}
+                    tx={tx}
+                    onToggleUnnecessary={onToggleUnnecessary}
+                    onUpdate={onUpdate}
+                    onToggleExcluded={onToggleExcluded}
+                    onToggleHidden={onToggleHidden}
+                    coupleId={coupleId}
+                  />
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ── 필터 패널 ── */}
