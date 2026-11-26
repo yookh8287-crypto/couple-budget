@@ -1,8 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Bell, Link, ChevronRight, Users, Download, Pencil, Check, X, Tag, LogOut, Moon, Sun, Wallet, Plus, Trash2 } from 'lucide-react'
-import FixedExpenseModal from '../components/FixedExpenseModal'
+import { Link, ChevronRight, Users, Download, Pencil, Check, X, Tag, LogOut, Moon, Sun, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/data'
 
 const DEFAULT_EXPENSE_CATS = [
@@ -21,22 +20,21 @@ const DEFAULT_INCOME_CATS = [
   { name: '환급', icon: '↩️', type: 'income' }, { name: '기타수입', icon: '💸', type: 'income' },
 ]
 
-const DEFAULT_BUDGETS = [
-  { category: '식비', icon: '🛒', budget: 500000 },
-  { category: '외식', icon: '🍽️', budget: 200000 },
-  { category: '교통', icon: '⛽', budget: 300000 },
-  { category: '구독', icon: '📺', budget: 100000 },
-  { category: '건강', icon: '🏋️', budget: 200000 },
-]
-
 function formatDateTimeKR(isoStr) {
   if (!isoStr) return null
   const d = new Date(isoStr)
   return `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
+function Toggle({ value, onChange }) {
+  return (
+    <div onClick={onChange} style={{ width: 44, height: 26, borderRadius: 13, cursor: 'pointer', background: value ? 'var(--blue)' : 'var(--border)', position: 'relative', transition: 'background 0.2s' }}>
+      <div style={{ position: 'absolute', top: 3, left: value ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left 0.2s' }} />
+    </div>
+  )
+}
+
 export default function SettingsScreen({ onImport, onSignOut, user, profile, coupleId }) {
-  const [alerts, setAlerts] = useState({ budgetOver: true, recurring: true, monthlyReport: true })
   const [expenseCats, setExpenseCats] = useState(DEFAULT_EXPENSE_CATS)
   const [incomeCats, setIncomeCats] = useState(DEFAULT_INCOME_CATS)
   const [showCatList, setShowCatList] = useState(false)
@@ -44,11 +42,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
   const [editingCat, setEditingCat] = useState(null)
   const [showCatEdit, setShowCatEdit] = useState(false)
   const [darkMode, setDarkMode] = useState(false)
-  const [showBudget, setShowBudget] = useState(false)
-  const [budgets, setBudgets] = useState(DEFAULT_BUDGETS)
-  const [editingBudget, setEditingBudget] = useState(null)
-  const [showBudgetEdit, setShowBudgetEdit] = useState(false)
-  const [showFixed, setShowFixed] = useState(false)
   const [coupleCode, setCoupleCode] = useState('')
   const [partnerProfile, setPartnerProfile] = useState(null)
   const [catLoading, setCatLoading] = useState(false)
@@ -59,7 +52,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     const theme = localStorage.getItem('theme')
     setDarkMode(theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches))
     if (coupleId) {
-      loadBudgets()
       loadCoupleInfo()
       loadCategories()
     }
@@ -81,11 +73,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     await loadCategories()
   }
 
-  async function loadBudgets() {
-    const { data } = await supabase.from('budgets').select('*').eq('couple_id', coupleId)
-    if (data && data.length > 0) setBudgets(data)
-  }
-
   async function loadCoupleInfo() {
     const { data } = await supabase.from('couples').select('code').eq('id', coupleId).single()
     if (data) setCoupleCode(data.code)
@@ -99,6 +86,7 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     const { data: settings } = await supabase.from('couple_settings')
       .select('last_import_at, last_import_date')
       .eq('couple_id', coupleId)
+      .eq('user_id', user?.id)
       .maybeSingle()
     if (settings?.last_import_at) {
       setLastImportAt(settings.last_import_at)
@@ -111,17 +99,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     setDarkMode(next)
     localStorage.setItem('theme', next ? 'dark' : 'light')
     document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light')
-  }
-
-  async function saveBudget(cat, amount) {
-    const existing = budgets.find(b => b.category === cat.category)
-    if (existing?.id) {
-      await supabase.from('budgets').update({ budget: amount }).eq('id', existing.id)
-    } else {
-      await supabase.from('budgets').insert([{ category: cat.category, icon: cat.icon, budget: amount, couple_id: coupleId }])
-    }
-    setBudgets(prev => prev.map(b => b.category === cat.category ? { ...b, budget: amount } : b))
-    setShowBudgetEdit(false)
   }
 
   function startEdit(type, index) {
@@ -157,13 +134,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     await loadCategories()
   }
 
-  function Toggle({ value, onChange }) {
-    return (
-      <div onClick={onChange} style={{ width: 44, height: 26, borderRadius: 13, cursor: 'pointer', background: value ? 'var(--blue)' : 'var(--border)', position: 'relative', transition: 'background 0.2s' }}>
-        <div style={{ position: 'absolute', top: 3, left: value ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left 0.2s' }} />
-      </div>
-    )
-  }
 
   const currentCats = catType === 'expense' ? expenseCats : incomeCats
 
@@ -229,31 +199,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
         </div>
       </div>
 
-      {/* 예산 설정 */}
-      <div className="card" style={{ marginTop: 10 }}>
-        <button onClick={() => setShowBudget(true)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Wallet size={18} color="var(--blue)" />
-            <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>예산 설정</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{budgets.length}개 카테고리</span>
-            <ChevronRight size={16} color="var(--text-tertiary)" />
-          </div>
-        </button>
-      </div>
-
-      {/* 고정 지출 */}
-      <div className="card" style={{ marginTop: 10 }}>
-        <button onClick={() => setShowFixed(true)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 18 }}>🔁</span>
-            <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>고정 지출 관리</span>
-          </div>
-          <ChevronRight size={16} color="var(--text-tertiary)" />
-        </button>
-      </div>
-
       {/* 데이터 가져오기 */}
       <div className="card" style={{ marginTop: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
@@ -299,68 +244,7 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
         </button>
       </div>
 
-      {/* 알림 설정 */}
-      <div className="card" style={{ marginTop: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-          <Bell size={18} color="var(--blue)" />
-          <span style={{ fontSize: 14, fontWeight: 700 }}>알림 설정</span>
-        </div>
-        {[
-          { key: 'budgetOver', label: '예산 초과 알림' },
-          { key: 'recurring', label: '정기 결제 알림' },
-          { key: 'monthlyReport', label: '월간 리포트' },
-        ].map(({ key, label }, i, arr) => (
-          <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '13px 0', borderBottom: i < arr.length - 1 ? '1px solid var(--border)' : 'none' }}>
-            <span style={{ fontSize: 14 }}>{label}</span>
-            <Toggle value={alerts[key]} onChange={() => setAlerts(a => ({ ...a, [key]: !a[key] }))} />
-          </div>
-        ))}
-      </div>
-
       <div style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: 'var(--text-tertiary)' }}>우리 가계부 v0.1.0</div>
-
-      {/* 예산 설정 모달 */}
-      {showBudget && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 50, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => setShowBudget(false)}>
-          <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 430, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
-            <div style={{ padding: '20px 20px 12px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 16, fontWeight: 700 }}>예산 설정</span>
-              <button onClick={() => setShowBudget(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={22} /></button>
-            </div>
-            <div style={{ overflowY: 'auto', flex: 1, padding: '8px 16px 20px' }}>
-              {budgets.map((b, i) => (
-                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginTop: 8 }}>
-                  <span style={{ fontSize: 15 }}>{b.icon} {b.category}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{b.budget?.toLocaleString()}원</span>
-                    <button onClick={() => { setEditingBudget({ ...b, newAmount: String(b.budget) }); setShowBudgetEdit(true) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--blue)', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Pencil size={13} /> 수정
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 예산 수정 모달 */}
-      {showBudgetEdit && editingBudget && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => setShowBudgetEdit(false)}>
-          <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', padding: '24px 20px 40px', width: '100%', maxWidth: 430 }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <span style={{ fontSize: 17, fontWeight: 700 }}>{editingBudget.icon} {editingBudget.category} 예산</span>
-              <button onClick={() => setShowBudgetEdit(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={22} /></button>
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>월 예산 금액</div>
-            <input type="number" value={editingBudget.newAmount} onChange={e => setEditingBudget(prev => ({ ...prev, newAmount: e.target.value }))} placeholder="0"
-              style={{ width: '100%', padding: '14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 20, fontWeight: 700, outline: 'none', background: 'var(--bg-primary)', color: 'var(--text-primary)', marginBottom: 20 }} />
-            <button onClick={() => saveBudget(editingBudget, parseInt(editingBudget.newAmount) || 0)} style={{ width: '100%', padding: '16px', borderRadius: 'var(--radius-md)', background: 'var(--blue)', color: 'white', border: 'none', fontSize: 16, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <Check size={18} /> 저장하기
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 카테고리 목록 모달 */}
       {showCatList && (
@@ -432,9 +316,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
         </div>
       )}
 
-      {showFixed && (
-        <FixedExpenseModal onClose={() => setShowFixed(false)} coupleId={coupleId} onApply={() => window.location.reload()} />
-      )}
     </div>
   )
 }

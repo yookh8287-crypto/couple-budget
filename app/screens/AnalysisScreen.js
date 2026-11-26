@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend } from 'recharts'
-import { getCategoryTotals, filterByMember, formatKRW } from '@/lib/data'
+import { getCategoryTotals, formatKRW, formatMan, fixedNameSet, monthStats, comparePeriod, buildCutSuggestions } from '@/lib/data'
 import { SlidersHorizontal, X, Check } from 'lucide-react'
 import TransactionItem from '@/app/components/TransactionItem'
 
@@ -30,7 +30,7 @@ function MonthSelector({ year, monthIdx, onChange, label }) {
   )
 }
 
-export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
+export default function AnalysisScreen({ transactions, fixedList = [], onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
   const now = new Date()
 
   // 카테고리 상세 모달
@@ -91,12 +91,18 @@ export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUp
   const aTx = useMemo(() => applyFilters(filterMonth(aYear, aMonth)), [transactions, aYear, aMonth, filterWho, filterPayment])
   const bTx = useMemo(() => applyFilters(filterMonth(bYear, bMonth)), [transactions, bYear, bMonth, filterWho, filterPayment])
 
-  // 전체 탭 데이터
+  // 전체 탭 데이터: 고정외 지출 중심
+  const nameSet = useMemo(() => fixedNameSet(fixedList), [fixedList])
+  const filteredAll = applyFilters(transactions)
+  const period = comparePeriod(year, monthIdx)
+  const stats = monthStats(filteredAll, nameSet, year, monthIdx)
+  const statsPart = monthStats(filteredAll, nameSet, year, monthIdx, period.curUpto)
+  const prevPart = monthStats(filteredAll, nameSet, period.prevY, period.prevM, period.prevUpto)
+  const curPartMap = Object.fromEntries(statsPart.cats.map(c => [c.name, c.amount]))
+  const prevPartMap = Object.fromEntries(prevPart.cats.map(c => [c.name, c.amount]))
+  const suggestions = buildCutSuggestions(statsPart.cats, prevPart.cats, 3)
+  const variableDelta = statsPart.variable - prevPart.variable
   const expenses = monthTx.filter(t => t.amount < 0)
-  const incomes = monthTx.filter(t => t.amount > 0)
-  const totalExpense = expenses.reduce((s, t) => s + Math.abs(t.amount), 0)
-  const totalIncome = incomes.reduce((s, t) => s + t.amount, 0)
-  const categoryTotals = getCategoryTotals(monthTx)
   const unnecessaryItems = expenses.filter(t => t.unnecessary)
   const unnecessaryTotal = unnecessaryItems.reduce((s, t) => s + Math.abs(t.amount), 0)
   const husbandExp = monthTx.filter(t => t.amount < 0 && (t.who === 'h' || t.who === 'both')).reduce((s, t) => s + Math.abs(t.amount), 0)
@@ -173,8 +179,8 @@ export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUp
           <div className="card" style={{ marginTop: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
               {[
-                { label: '수입', value: totalIncome, color: 'var(--green)' },
-                { label: '지출', value: totalExpense, color: 'var(--red)' },
+                { label: '고정', value: stats.fixed, color: 'var(--text-primary)' },
+                { label: '고정외', value: stats.variable, color: 'var(--blue)' },
                 { label: '🚩 불필요', value: unnecessaryTotal, color: 'var(--red)' },
               ].map(({ label, value, color }) => (
                 <div key={label} style={{ background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', padding: '12px 8px', textAlign: 'center' }}>
@@ -183,35 +189,65 @@ export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUp
                 </div>
               ))}
             </div>
+            <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 'var(--radius-sm)', background: variableDelta > 0 ? 'var(--red-light)' : 'var(--green-light)', fontSize: 12, fontWeight: 600, color: variableDelta > 0 ? 'var(--red)' : 'var(--green)' }}>
+              {variableDelta === 0
+                ? `고정외 지출이 ${period.label}과 같아요`
+                : `고정외 지출이 ${period.label}보다 ${formatMan(Math.abs(variableDelta))} ${variableDelta > 0 ? '많아요 ▲' : '적어요 ▼'}`}
+            </div>
           </div>
+
+          {/* 줄여볼 항목 */}
+          {suggestions.length > 0 && (
+            <div className="card" style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>💡 줄여볼 항목</div>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 12 }}>
+                {suggestions.some(s => s.delta > 0) ? `${period.label}보다 늘어난 고정외 지출이에요` : '이번 달 가장 많이 쓴 고정외 지출이에요'}
+              </div>
+              {suggestions.map((s, i) => (
+                <div key={s.name} onClick={() => setCategoryModal({ name: s.name, list: s.list })} style={{ cursor: 'pointer', padding: '10px 0', borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{s.icon} {s.name}</span>
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>{formatKRW(s.amount)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                    <span>{s.count}회 · 회당 {formatMan(s.avg)}</span>
+                    {s.delta > 0 && <span style={{ color: 'var(--red)', fontWeight: 600 }}>▲ {formatMan(s.delta)}</span>}
+                  </div>
+                  {s.reduce > 0 && (
+                    <div style={{ fontSize: 12, color: 'var(--blue)', fontWeight: 600, marginTop: 6 }}>
+                      → {s.reduce}회만 줄여도 월 약 {formatMan(s.saving)} 아낄 수 있어요
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* 카테고리별 */}
           <div className="card" style={{ marginTop: 10 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>카테고리별 지출</div>
-            {categoryTotals.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '24px 0', fontSize: 13, color: 'var(--text-secondary)' }}>지출 내역이 없어요</div>
+            <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>고정외 카테고리별 지출</div>
+            {stats.cats.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '24px 0', fontSize: 13, color: 'var(--text-secondary)' }}>고정외 지출 내역이 없어요</div>
             ) : (
               <>
                 <div style={{ height: 190 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={categoryTotals.map(c => ({ name: c.name, value: c.amount }))} cx="50%" cy="50%" innerRadius={52} outerRadius={82} dataKey="value" paddingAngle={2}>
-                        {categoryTotals.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                      <Pie data={stats.cats.map(c => ({ name: c.name, value: c.amount }))} cx="50%" cy="50%" innerRadius={52} outerRadius={82} dataKey="value" paddingAngle={2}>
+                        {stats.cats.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                       </Pie>
                       <Tooltip formatter={val => formatKRW(val)} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
-                  {categoryTotals.map((cat, i) => {
-                    const pct = totalExpense > 0 ? Math.round((cat.amount / totalExpense) * 100) : 0
+                  {stats.cats.map((cat, i) => {
+                    const pct = stats.variable > 0 ? Math.round((cat.amount / stats.variable) * 100) : 0
+                    const d = (curPartMap[cat.name] || 0) - (prevPartMap[cat.name] || 0)
                     return (
                       <div
                         key={cat.name}
-                        onClick={() => {
-                          const list = expenses.filter(t => t.category === cat.name)
-                          setCategoryModal({ name: cat.name, list })
-                        }}
+                        onClick={() => setCategoryModal({ name: cat.name, list: cat.list })}
                         style={{ cursor: 'pointer' }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
@@ -219,7 +255,10 @@ export default function AnalysisScreen({ transactions, onToggleUnnecessary, onUp
                             <div style={{ width: 8, height: 8, borderRadius: '50%', background: COLORS[i % COLORS.length], flexShrink: 0 }} />
                             <span style={{ fontWeight: 600 }}>{cat.name}</span>
                           </div>
-                          <span style={{ color: 'var(--text-secondary)' }}>{formatKRW(cat.amount)} · {pct}%</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>
+                            {cat.count}회 · {formatKRW(cat.amount)} · {pct}%
+                            {d !== 0 && <span style={{ marginLeft: 6, fontWeight: 600, color: d > 0 ? 'var(--red)' : 'var(--green)' }}>{d > 0 ? '▲' : '▼'}{formatMan(Math.abs(d))}</span>}
+                          </span>
                         </div>
                         <div className="progress-bar">
                           <div className="progress-fill" style={{ width: `${pct}%`, background: COLORS[i % COLORS.length] }} />

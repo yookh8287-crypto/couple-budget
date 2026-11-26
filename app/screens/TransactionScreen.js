@@ -1,19 +1,21 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import TransactionItem from '@/app/components/TransactionItem'
 import TransactionFilter, { applyFilter } from '@/app/components/TransactionFilter'
-import { formatKRW, filterByMember } from '@/lib/data'
+import { formatKRW, filterByMember, fixedNameSet, isFixedTx } from '@/lib/data'
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
 const DAYS = ['일','월','화','수','목','금','토']
 
-export default function TransactionScreen({ transactions, onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
+export default function TransactionScreen({ transactions, fixedList = [], onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
   const [member, setMember] = useState('all')
   const [monthIdx, setMonthIdx] = useState(new Date().getMonth())
   const [year, setYear] = useState(new Date().getFullYear())
   const [selectedDate, setSelectedDate] = useState(null)
   const [filter, setFilter] = useState('latest')
+  const [kind, setKind] = useState('all') // all | fixed | variable
+  const nameSet = useMemo(() => fixedNameSet(fixedList), [fixedList])
 
   function changeMonth(d) {
     let m = monthIdx + d
@@ -49,9 +51,14 @@ export default function TransactionScreen({ transactions, onToggleUnnecessary, o
   })
 
   // 목록은 excluded 포함 (TransactionItem에서 그레이+취소선 처리)
+  // 고정 / 고정외 구분 (고정외는 지출만)
+  const kindFiltered = kind === 'all' ? memberFiltered
+    : kind === 'fixed' ? memberFiltered.filter(t => isFixedTx(t, nameSet))
+    : memberFiltered.filter(t => t.amount < 0 && !isFixedTx(t, nameSet))
+
   const displayList = selectedDate
-    ? memberFiltered.filter(t => new Date(t.date).getDate() === selectedDate)
-    : applyFilter(memberFiltered, filter)
+    ? kindFiltered.filter(t => new Date(t.date).getDate() === selectedDate)
+    : applyFilter(kindFiltered, filter)
 
   const totalIncome = activeFiltered.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0)
   const totalExpense = activeFiltered.filter(t => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0)
@@ -129,6 +136,17 @@ export default function TransactionScreen({ transactions, onToggleUnnecessary, o
         {selectedDate && (
           <button onClick={() => setSelectedDate(null)} style={{ fontSize: 12, color: 'var(--blue)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}>전체 보기</button>
         )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, padding: '10px 16px 0' }}>
+        {[['all', '전체'], ['fixed', '고정'], ['variable', '고정외']].map(([val, label]) => (
+          <button key={val} onClick={() => setKind(val)} style={{
+            padding: '6px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            border: `1px solid ${kind === val ? 'var(--blue)' : 'var(--border)'}`,
+            background: kind === val ? 'var(--blue-light)' : 'var(--bg-primary)',
+            color: kind === val ? 'var(--blue)' : 'var(--text-secondary)',
+          }}>{label}</button>
+        ))}
       </div>
 
       {!selectedDate && <TransactionFilter value={filter} onChange={setFilter} />}

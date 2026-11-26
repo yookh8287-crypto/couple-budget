@@ -1,9 +1,14 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { X, CheckCircle, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { supabase } from '@/lib/data'
+import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, CATEGORY_ICONS } from '@/lib/data'
+
+function todayParts() {
+  const now = new Date()
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')]
+}
 
 function formatDateTimeKR(isoStr) {
   if (!isoStr) return null
@@ -17,19 +22,13 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
   const [duplicates, setDuplicates] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
+  const [startDate, setStartDate] = useState(() => { const [y, m] = todayParts(); return `${y}-${m}-01` })
+  const [endDate, setEndDate] = useState(() => todayParts().join('-'))
   const [lastImportAt, setLastImportAt] = useState(null)
   const fileRef = useRef()
 
-  useState(() => {
-    const now = new Date()
-    const y = now.getFullYear()
-    const m = String(now.getMonth() + 1).padStart(2, '0')
-    const d = String(now.getDate()).padStart(2, '0')
-    setEndDate(`${y}-${m}-${d}`)
-    setStartDate(`${y}-${m}-01`)
-
+  // 마지막 가져오기 기록이 있으면 그 다음 날부터 시작
+  useEffect(() => {
     if (coupleId && userId) {
       supabase.from('couple_settings')
         .select('last_import_at, last_import_date')
@@ -93,19 +92,15 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
       const col = (name) => headers.indexOf(name)
       const dateCol = col('날짜')
       const bigCatCol = col('대분류')
+      const smallCatCol = col('소분류')
       const nameCol = col('내용')
       const amountCol = col('금액')
       const paymentCol = col('결제수단')
       const memoCol = col('메모')
 
-      const catIconMap = {
-        '식비': '🛒', '외식': '🍽️', '카페/간식': '☕', '카페': '☕',
-        '교통': '⛽', '주거': '🏠', '구독': '📺', '건강': '🏋️',
-        '의료': '🏥', '여가': '🎮', '쇼핑': '🛍️', '교육': '📚',
-        '금융': '💳', '여행/숙박': '✈️', '문화/여가': '🎭',
-        '온라인쇼핑': '🛒', '자동차': '🚗', '반려동물': '🐾',
-        '급여': '💰', '이자/대출': '🏦', '내계좌이체': '↔️', '이체': '↔️', '기타': '💳',
-      }
+
+      // 등록된 고정지출과 이름이 같으면 정기 결제로 표시
+      const fixedNames = fixedNameSet(await getFixedExpenses(coupleId))
 
       const txList = []
       for (let i = 1; i < rows.length; i++) {
@@ -121,9 +116,9 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
         const amount = parseAmount(row[amountCol])
         if (amount === 0) continue
 
-        const bigCat = String(row[bigCatCol] || '').trim()
-        const category = bigCat || '기타'
-        const icon = catIconMap[bigCat] || (amount > 0 ? '💰' : '💳')
+        // 뱅크샐러드 분류 → 앱 카테고리
+        const category = mapBanksaladCategory(row[bigCatCol], smallCatCol >= 0 ? row[smallCatCol] : '', amount)
+        const icon = CATEGORY_ICONS[category] || (amount > 0 ? '💰' : '💳')
         const payment = paymentCol >= 0 ? String(row[paymentCol] || '').trim() : ''
         const memo = memoCol >= 0 ? String(row[memoCol] || '').trim() : ''
 
@@ -134,7 +129,7 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
           category,
           icon,
           who: who || 'h',
-          recurring: false,
+          recurring: isFixedTx({ name: String(row[nameCol] || '').trim() }, fixedNames),
           unnecessary: false,
           excluded: false,
           hidden: false,

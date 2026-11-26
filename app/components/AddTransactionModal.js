@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { X } from 'lucide-react'
+import { supabase } from '@/lib/data'
 
 const EXPENSE_CATEGORIES = [
   { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
@@ -21,7 +22,8 @@ const PAYMENT_METHODS = [
   '토스뱅크', '카카오페이', '네이버페이', '현금', '계좌이체', '기타',
 ]
 
-export default function AddTransactionModal({ onClose, onAdd }) {
+export default function AddTransactionModal({ onClose, onAdd, coupleId }) {
+  const [customCats, setCustomCats] = useState(null)
   const [form, setForm] = useState({
     name: '',
     amount: '',
@@ -33,10 +35,32 @@ export default function AddTransactionModal({ onClose, onAdd }) {
     payment_method: '',
   })
 
-  const categories = form.type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES
+  // 설정에서 관리하는 커플별 카테고리 불러오기 (없으면 기본값 사용)
+  useEffect(() => {
+    if (!coupleId) return
+    supabase.from('categories').select('*').eq('couple_id', coupleId).order('created_at')
+      .then(({ data }) => {
+        if (!data || data.length === 0) return
+        setCustomCats(data)
+        // 선택된 카테고리가 커플 목록에 없으면 첫 번째로 맞춤
+        setForm(f => {
+          const list = data.filter(c => c.type === f.type)
+          if (list.length === 0 || list.some(c => c.name === f.category)) return f
+          return { ...f, category: list[0].name }
+        })
+      })
+  }, [coupleId])
+
+  function getCategories(type) {
+    const custom = customCats?.filter(c => c.type === type)
+    if (custom && custom.length > 0) return custom
+    return type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES
+  }
+
+  const categories = getCategories(form.type)
 
   function handleTypeChange(type) {
-    setForm(f => ({ ...f, type, category: type === 'expense' ? '식비' : '급여' }))
+    setForm(f => ({ ...f, type, category: getCategories(type)[0]?.name || '' }))
   }
 
   function handleSubmit() {

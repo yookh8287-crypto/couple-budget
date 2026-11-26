@@ -1,16 +1,17 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Home, List, PieChart, Settings, Plus } from 'lucide-react'
+import { Home, List, PieChart, Settings, Plus, CalendarCheck } from 'lucide-react'
 import HomeScreen from './screens/HomeScreen'
 import TransactionScreen from './screens/TransactionScreen'
+import FixedScreen from './screens/FixedScreen'
 import AnalysisScreen from './screens/AnalysisScreen'
 import SettingsScreen from './screens/SettingsScreen'
 import AddTransactionModal from './components/AddTransactionModal'
 import ImportModal from './components/ImportModal'
 import AuthScreen from './components/AuthScreen'
 import CoupleSetup from './components/CoupleSetup'
-import { getTransactions, addTransaction, toggleUnnecessary, supabase } from '../lib/data'
+import { getTransactions, addTransaction, toggleUnnecessary, getFixedExpenses, supabase } from '../lib/data'
 import { getUser, getProfile, signOut } from '../lib/auth'
 import './globals.css'
 
@@ -22,6 +23,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
+  const [fixedList, setFixedList] = useState([])
 
   useEffect(() => {
     checkAuth()
@@ -38,6 +40,15 @@ export default function App() {
     return () => subscription.unsubscribe()
   }, [])
 
+  // 고정지출이 바뀌면 고정 목록과 거래(정기 표시)를 다시 불러옴
+  useEffect(() => {
+    if (!profile?.couple_id) return
+    const coupleId = profile.couple_id
+    const reload = () => { loadFixed(coupleId); loadTransactions(coupleId) }
+    window.addEventListener('fixed-changed', reload)
+    return () => window.removeEventListener('fixed-changed', reload)
+  }, [profile?.couple_id])
+
   async function checkAuth() {
     const user = await getUser()
     if (user) {
@@ -50,7 +61,14 @@ export default function App() {
   async function loadProfile(userId) {
     const prof = await getProfile(userId)
     setProfile(prof)
-    if (prof?.couple_id) loadTransactions(prof.couple_id)
+    if (prof?.couple_id) {
+      loadTransactions(prof.couple_id)
+      loadFixed(prof.couple_id)
+    }
+  }
+
+  async function loadFixed(coupleId) {
+    setFixedList(await getFixedExpenses(coupleId))
   }
 
   async function loadTransactions(coupleId) {
@@ -119,15 +137,19 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {activeTab === 'home' && <HomeScreen transactions={transactions} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} coupleId={profile.couple_id} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} />}
-      {activeTab === 'transactions' && <TransactionScreen transactions={transactions} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
-      {activeTab === 'analysis' && <AnalysisScreen transactions={transactions} />}
+      {activeTab === 'home' && <HomeScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} coupleId={profile.couple_id} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} />}
+      {activeTab === 'transactions' && <TransactionScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
+      {activeTab === 'fixed' && <FixedScreen transactions={transactions} fixedList={fixedList} coupleId={profile.couple_id} />}
+      {activeTab === 'analysis' && <AnalysisScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
       {activeTab === 'settings' && <SettingsScreen onImport={() => setShowImport(true)} onSignOut={handleSignOut} user={user} profile={profile} coupleId={profile.couple_id} />}
-      {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} />}
+      {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} coupleId={profile.couple_id} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} coupleId={profile.couple_id} who={profile.role} userId={user.id} />}
       <div className="bottom-nav">
         <div className={`nav-item ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>
           <Home size={22} /><span>홈</span>
+        </div>
+        <div className={`nav-item ${activeTab === 'fixed' ? 'active' : ''}`} onClick={() => setActiveTab('fixed')}>
+          <CalendarCheck size={22} /><span>고정</span>
         </div>
         <div className={`nav-item ${activeTab === 'transactions' ? 'active' : ''}`} onClick={() => setActiveTab('transactions')}>
           <List size={22} /><span>내역</span>

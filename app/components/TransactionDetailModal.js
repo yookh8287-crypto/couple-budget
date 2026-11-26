@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { X, Check } from 'lucide-react'
-import { supabase } from '@/lib/data'
+import { supabase, syncRecurringFlag, notifyFixedChanged } from '@/lib/data'
 
 const DEFAULT_EXPENSE_CATS = [
   { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
@@ -77,7 +77,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
           await supabase.from('fixed_expenses').insert({
             couple_id: coupleId,
             name: tx.name,
-            amount: Math.abs(tx.amount),
+            amount: tx.amount, // 지출은 음수, 수입은 양수 그대로 유지
             category: category,
             icon: icon,
             who: tx.who || 'both',
@@ -92,6 +92,11 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
           .delete()
           .eq('couple_id', coupleId)
           .eq('name', tx.name)
+      }
+
+      if (recurring !== !!tx.recurring) {
+        await syncRecurringFlag(coupleId, tx.name, recurring)
+        notifyFixedChanged()
       }
 
       onUpdate({ ...tx, ...updates })
@@ -179,9 +184,9 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px' }}>
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 600 }}>🔁 정기 지출</div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>🔁 고정 지출</div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {recurring && !tx.recurring ? '고정지출로 자동 등록돼요' : '매월 반복되는 지출이에요'}
+                    {recurring && !tx.recurring ? '고정 탭에 등록되고, 같은 이름 내역도 고정으로 분류돼요' : '매월 반복되는 지출이에요'}
                   </div>
                 </div>
                 <Toggle value={recurring} onChange={() => setRecurring(v => !v)} />
