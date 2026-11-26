@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { X, Plus, Trash2, Check } from 'lucide-react'
-import { supabase, syncRecurringFlag, notifyFixedChanged } from '@/lib/data'
+import { X, Plus, Trash2, Check, Pencil } from 'lucide-react'
+import { supabase, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
 
 const CATEGORIES = ['식비', '외식', '카페', '교통', '주거', '구독', '건강', '의료', '여가', '쇼핑', '교육', '금융', '기타']
 const ICONS = { '식비': '🛒', '외식': '🍽️', '카페': '☕', '교통': '⛽', '주거': '🏠', '구독': '📺', '건강': '🏋️', '의료': '🏥', '여가': '🎮', '쇼핑': '🛍️', '교육': '📚', '금융': '💳', '기타': '💳' }
@@ -12,6 +12,7 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
   const [showAdd, setShowAdd] = useState(false)
   const [form, setForm] = useState({ name: '', amount: '', category: '주거', who: 'both', day_of_month: 1 })
   const [loading, setLoading] = useState(false)
+  const [editingId, setEditingId] = useState(null) // 수정 중인 항목 id
 
   useEffect(() => { loadFixed() }, [])
 
@@ -20,19 +21,43 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
     setFixedList(data || [])
   }
 
-  async function addFixed() {
-    if (!form.name || !form.amount) return
+  function startEdit(f) {
+    setEditingId(f.id)
+    setForm({ name: f.name, amount: String(Math.abs(f.amount)), category: f.category || '기타', who: f.who || 'both', day_of_month: f.day_of_month || 1 })
+    setShowAdd(true)
+  }
+
+  function closeForm() {
+    setShowAdd(false)
+    setEditingId(null)
+    setForm({ name: '', amount: '', category: '주거', who: 'both', day_of_month: 1 })
+  }
+
+  // 추가 또는 수정 저장
+  async function saveFixed() {
+    const name = form.name.trim()
+    if (!name || !form.amount) return
     setLoading(true)
-    const { error } = await supabase.from('fixed_expenses').insert([{
-      name: form.name,
+    const row = {
+      name,
       amount: -Math.abs(parseInt(form.amount)),
       category: form.category,
       icon: ICONS[form.category] || '💳',
       who: form.who,
-      day_of_month: parseInt(form.day_of_month),
-      couple_id: coupleId,
-    }])
-    if (!error) { await syncRecurringFlag(coupleId, form.name, true); await loadFixed(); onChange?.(); notifyFixedChanged(); setShowAdd(false); setForm({ name: '', amount: '', category: '주거', who: 'both', day_of_month: 1 }) }
+      day_of_month: Math.min(31, Math.max(1, parseInt(form.day_of_month) || 1)),
+    }
+    const before = fixedList.find(f => f.id === editingId)
+    const { error } = editingId
+      ? await supabase.from('fixed_expenses').update(row).eq('id', editingId)
+      : await supabase.from('fixed_expenses').insert([{ ...row, couple_id: coupleId }])
+    if (!error) {
+      if (before && before.name !== name) await syncRecurringFlag(coupleId, before.name, false)
+      await syncRecurringFlag(coupleId, name, true)
+      await loadFixed()
+      onChange?.()
+      notifyDataChanged()
+      closeForm()
+    } else alert('저장 중 오류가 발생했어요.')
     setLoading(false)
   }
 
@@ -42,7 +67,7 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
     if (target) await syncRecurringFlag(coupleId, target.name, false)
     await loadFixed()
     onChange?.()
-    notifyFixedChanged()
+    notifyDataChanged()
   }
 
   const inputStyle = { width: '100%', padding: '11px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 14, color: 'var(--text-primary)', background: 'var(--bg-primary)', outline: 'none' }
@@ -64,8 +89,8 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
           )}
 
           {fixedList.map(f => (
-            <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div key={f.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: editingId === f.id ? 'var(--blue-light)' : 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 8 }}>
+              <div onClick={() => startEdit(f)} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', flex: 1, minWidth: 0 }}>
                 <span style={{ fontSize: 22 }}>{f.icon}</span>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{f.name}</div>
@@ -74,6 +99,7 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--red)' }}>{Math.abs(f.amount).toLocaleString()}원</span>
+                <button onClick={() => startEdit(f)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)' }}><Pencil size={15} /></button>
                 <button onClick={() => deleteFixed(f.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-tertiary)' }}><Trash2 size={15} /></button>
               </div>
             </div>
@@ -82,7 +108,9 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
           {showAdd && (
             <div style={{ background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', padding: '14px', marginBottom: 8 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{editingId ? '고정 지출 수정' : '고정 지출 추가'}</div>
                 <input style={inputStyle} placeholder="항목명 (예: 대출 이자)" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+                <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: -6 }}>카드·통장 내역에 찍히는 이름과 같아야 자동으로 연결돼요</div>
                 <input style={inputStyle} placeholder="금액" type="number" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} />
                 <select style={inputStyle} value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
                   {CATEGORIES.map(c => <option key={c} value={c}>{ICONS[c]} {c}</option>)}
@@ -98,9 +126,9 @@ export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)', flexShrink: 0 }}>일</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={() => setShowAdd(false)} style={{ flex: 1, padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'none', fontSize: 13, cursor: 'pointer', color: 'var(--text-secondary)' }}>취소</button>
-                  <button onClick={addFixed} disabled={loading} style={{ flex: 2, padding: '10px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'var(--blue)', color: 'white', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                    <Check size={14} /> 추가
+                  <button onClick={closeForm} style={{ flex: 1, padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'none', fontSize: 13, cursor: 'pointer', color: 'var(--text-secondary)' }}>취소</button>
+                  <button onClick={saveFixed} disabled={loading} style={{ flex: 2, padding: '10px', borderRadius: 'var(--radius-sm)', border: 'none', background: 'var(--blue)', color: 'white', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                    <Check size={14} /> {editingId ? '저장' : '추가'}
                   </button>
                 </div>
               </div>

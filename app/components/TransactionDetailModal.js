@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { X, Check } from 'lucide-react'
-import { supabase, syncRecurringFlag, notifyFixedChanged } from '@/lib/data'
+import { supabase, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
 
 const DEFAULT_EXPENSE_CATS = [
   { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
@@ -41,6 +41,8 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
   const [excluded, setExcluded] = useState(tx.excluded || false)
   const [recurring, setRecurring] = useState(tx.recurring || false)
   const [saving, setSaving] = useState(false)
+  const [sameNameCount, setSameNameCount] = useState(0)
+  const [applyAll, setApplyAll] = useState(true)
   const [categories, setCategories] = useState(isIncome ? DEFAULT_INCOME_CATS : DEFAULT_EXPENSE_CATS)
 
   // Supabase에서 커플 카테고리 불러오기
@@ -52,6 +54,16 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
         if (data && data.length > 0) setCategories(data)
       })
   }, [coupleId, isIncome])
+
+  // 같은 가게(이름) 다른 내역 수 — 카테고리 일괄 변경용
+  useEffect(() => {
+    if (!coupleId) return
+    supabase.from('transactions').select('id', { count: 'exact', head: true })
+      .eq('couple_id', coupleId).eq('name', tx.name).neq('id', tx.id)
+      .then(({ count }) => setSameNameCount(count || 0))
+  }, [coupleId, tx.id, tx.name])
+
+  const categoryChanged = category !== (tx.category || '')
 
   async function handleSave() {
     setSaving(true)
@@ -94,10 +106,17 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
           .eq('name', tx.name)
       }
 
+      // 같은 가게 내역도 같은 카테고리로 (다음 가져오기부터도 이 카테고리로 들어감)
+      const bulk = categoryChanged && applyAll && sameNameCount > 0
+      if (bulk) {
+        await supabase.from('transactions').update({ category, icon })
+          .eq('couple_id', coupleId).eq('name', tx.name)
+      }
+
       if (recurring !== !!tx.recurring) {
         await syncRecurringFlag(coupleId, tx.name, recurring)
-        notifyFixedChanged()
       }
+      if (bulk || recurring !== !!tx.recurring) notifyDataChanged()
 
       onUpdate({ ...tx, ...updates })
     } catch (e) {
@@ -149,6 +168,13 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
               ))}
             </div>
           </div>
+
+          {categoryChanged && sameNameCount > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--blue-light)', borderRadius: 'var(--radius-sm)', marginTop: -8 }}>
+              <span style={{ fontSize: 13, color: 'var(--blue)', fontWeight: 600 }}>같은 가게 내역 {sameNameCount}건도 함께 변경</span>
+              <Toggle value={applyAll} onChange={() => setApplyAll(v => !v)} />
+            </div>
+          )}
 
           {/* 메모 */}
           <div>

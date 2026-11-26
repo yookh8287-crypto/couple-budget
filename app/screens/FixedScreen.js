@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { Settings2, Plus } from 'lucide-react'
 import FixedExpenseModal from '../components/FixedExpenseModal'
-import { supabase, formatKRW, normalizeName, txInMonth, findFixedCandidates, syncRecurringFlag, notifyFixedChanged } from '@/lib/data'
+import { supabase, formatKRW, normalizeName, txInMonth, findFixedCandidates, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
 const WHO_LABEL = { h: '남편', w: '아내', both: '공동' }
@@ -82,9 +82,16 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
     if (error) alert('등록 중 오류가 발생했어요.')
     else {
       await syncRecurringFlag(coupleId, tx.name, true)
-      notifyFixedChanged()
+      notifyDataChanged()
     }
     setRegistering(null)
+  }
+
+  // 실제 결제 금액으로 등록 금액 갱신 (구독료 인상 등)
+  async function updateAmount(r) {
+    const { error } = await supabase.from('fixed_expenses').update({ amount: -Math.abs(r.paid) }).eq('id', r.id)
+    if (error) alert('변경 중 오류가 발생했어요.')
+    else notifyDataChanged()
   }
 
   const pct = expectedTotal > 0 ? Math.min(100, Math.round((paidTotal / expectedTotal) * 100)) : 0
@@ -132,11 +139,16 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
         <div className="card" style={{ marginTop: 10, padding: '14px 16px' }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>⚠️ 등록 금액과 다르게 결제됐어요</div>
           {changed.map(r => (
-            <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
-              <span>{r.icon} {r.name}</span>
-              <span style={{ fontWeight: 600, color: r.diff > 0 ? 'var(--red)' : 'var(--green)' }}>
-                {r.diff > 0 ? '+' : '-'}{formatKRW(Math.abs(r.diff))}
-              </span>
+            <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12, padding: '5px 0' }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.icon} {r.name}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <span style={{ fontWeight: 600, color: r.diff > 0 ? 'var(--red)' : 'var(--green)' }}>
+                  {r.diff > 0 ? '+' : '-'}{formatKRW(Math.abs(r.diff))}
+                </span>
+                <button onClick={() => updateAmount(r)} style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-primary)', color: 'var(--blue)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                  이 금액으로
+                </button>
+              </div>
             </div>
           ))}
         </div>

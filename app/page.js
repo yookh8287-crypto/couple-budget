@@ -9,6 +9,7 @@ import AnalysisScreen from './screens/AnalysisScreen'
 import SettingsScreen from './screens/SettingsScreen'
 import AddTransactionModal from './components/AddTransactionModal'
 import ImportModal from './components/ImportModal'
+import ReviewModal from './components/ReviewModal'
 import AuthScreen from './components/AuthScreen'
 import CoupleSetup from './components/CoupleSetup'
 import { getTransactions, addTransaction, toggleUnnecessary, getFixedExpenses, supabase } from '../lib/data'
@@ -20,6 +21,7 @@ export default function App() {
   const [transactions, setTransactions] = useState([])
   const [showAdd, setShowAdd] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [reviewList, setReviewList] = useState(null)
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -40,13 +42,13 @@ export default function App() {
     return () => subscription.unsubscribe()
   }, [])
 
-  // 고정지출이 바뀌면 고정 목록과 거래(정기 표시)를 다시 불러옴
+  // 거래/고정지출이 바뀌면 다시 불러옴
   useEffect(() => {
     if (!profile?.couple_id) return
     const coupleId = profile.couple_id
     const reload = () => { loadFixed(coupleId); loadTransactions(coupleId) }
-    window.addEventListener('fixed-changed', reload)
-    return () => window.removeEventListener('fixed-changed', reload)
+    window.addEventListener('data-changed', reload)
+    return () => window.removeEventListener('data-changed', reload)
   }, [profile?.couple_id])
 
   async function checkAuth() {
@@ -107,12 +109,14 @@ export default function App() {
     setTransactions(prev => prev.map(t => t.id === updated.id ? updated : t))
   }
 
+  // 가져오기: 저장된 행을 돌려줘서 바로 '새 내역 확인'에 사용
   async function handleImport(txList) {
-    if (!txList || !Array.isArray(txList) || txList.length === 0) return
+    if (!txList || !Array.isArray(txList) || txList.length === 0) return []
     const txWithCouple = txList.map(tx => ({ ...tx, couple_id: profile.couple_id }))
-    const { error } = await supabase.from('transactions').insert(txWithCouple)
-    if (error) { alert('가져오기 중 오류가 발생했어요.'); return }
+    const { data, error } = await supabase.from('transactions').insert(txWithCouple).select()
+    if (error) throw error
     await loadTransactions(profile.couple_id)
+    return data || []
   }
 
   async function handleSignOut() {
@@ -143,7 +147,8 @@ export default function App() {
       {activeTab === 'analysis' && <AnalysisScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
       {activeTab === 'settings' && <SettingsScreen onImport={() => setShowImport(true)} onSignOut={handleSignOut} user={user} profile={profile} coupleId={profile.couple_id} />}
       {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} coupleId={profile.couple_id} />}
-      {showImport && <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} coupleId={profile.couple_id} who={profile.role} userId={user.id} />}
+      {showImport && <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} onReview={list => { setShowImport(false); setReviewList(list) }} coupleId={profile.couple_id} who={profile.role} userId={user.id} />}
+      {reviewList && <ReviewModal list={reviewList} coupleId={profile.couple_id} onClose={() => setReviewList(null)} />}
       <div className="bottom-nav">
         <div className={`nav-item ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>
           <Home size={22} /><span>홈</span>

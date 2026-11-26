@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { X, CheckCircle, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, CATEGORY_ICONS } from '@/lib/data'
+import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, isOwnTransfer, CATEGORY_ICONS, fetchAllRows, normalizeName } from '@/lib/data'
 
 function todayParts() {
   const now = new Date()
@@ -16,10 +16,13 @@ function formatDateTimeKR(isoStr) {
   return `${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
-export default function ImportModal({ onClose, onImport, coupleId, who, userId }) {
+export default function ImportModal({ onClose, onImport, onReview, coupleId, who, userId }) {
   const [step, setStep] = useState('upload')
   const [parsed, setParsed] = useState([])
   const [duplicates, setDuplicates] = useState([])
+  const [transferFixIds, setTransferFixIds] = useState([]) // 기존 내역 중 제외 처리할 내계좌이체
+  const [learnedCount, setLearnedCount] = useState(0)
+  const [inserted, setInserted] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [startDate, setStartDate] = useState(() => { const [y, m] = todayParts(); return `${y}-${m}-01` })
@@ -97,10 +100,26 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
       const amountCol = col('금액')
       const paymentCol = col('결제수단')
       const memoCol = col('메모')
+      const typeCol = col('타입')
 
 
       // 등록된 고정지출과 이름이 같으면 정기 결제로 표시
       const fixedNames = fixedNameSet(await getFixedExpenses(coupleId))
+
+      // 기존 내역 전체 (중복 체크 + 가게별로 마지막에 지정한 카테고리 기억)
+      const existingAll = await fetchAllRows(() => supabase
+        .from('transactions')
+        .select('id, name, amount, date, category, icon, excluded')
+        .eq('couple_id', coupleId)
+        .order('date', { ascending: false })
+        .order('id', { ascending: true }))
+      const learned = {}
+      for (const t of existingAll) {
+        const key = `${normalizeName(t.name)}|${t.amount > 0 ? '+' : '-'}`
+        if (learned[key] || !t.category || ['기타', '수입', '내계좌이체'].includes(t.category)) continue
+        learned[key] = { category: t.category, icon: t.icon }
+      }
+      let learnedHits = 0
 
       const txList = []
       for (let i = 1; i < rows.length; i++) {
@@ -116,22 +135,29 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
         const amount = parseAmount(row[amountCol])
         if (amount === 0) continue
 
-        // 뱅크샐러드 분류 → 앱 카테고리
-        const category = mapBanksaladCategory(row[bigCatCol], smallCatCol >= 0 ? row[smallCatCol] : '', amount)
-        const icon = CATEGORY_ICONS[category] || (amount > 0 ? '💰' : '💳')
+        const name = String(row[nameCol] || '').trim() || '내역없음'
+        const big = row[bigCatCol]
+        const small = smallCatCol >= 0 ? row[smallCatCol] : ''
+        const transfer = isOwnTransfer(big, small, typeCol >= 0 ? row[typeCol] : '')
+
+        // 카테고리: 같은 가게에 예전에 지정한 카테고리 > 뱅크샐러드 분류 변환
+        const prev = transfer ? null : learned[`${normalizeName(name)}|${amount > 0 ? '+' : '-'}`]
+        if (prev) learnedHits++
+        const category = transfer ? '내계좌이체' : prev?.category || mapBanksaladCategory(big, small, amount)
+        const icon = prev?.icon || CATEGORY_ICONS[category] || (amount > 0 ? '💰' : '💳')
         const payment = paymentCol >= 0 ? String(row[paymentCol] || '').trim() : ''
         const memo = memoCol >= 0 ? String(row[memoCol] || '').trim() : ''
 
         txList.push({
           date,
-          name: String(row[nameCol] || '').trim() || '내역없음',
+          name,
           amount,
           category,
           icon,
           who: who || 'h',
-          recurring: isFixedTx({ name: String(row[nameCol] || '').trim() }, fixedNames),
+          recurring: !transfer && isFixedTx({ name }, fixedNames),
           unnecessary: false,
-          excluded: false,
+          excluded: transfer, // 내계좌이체는 목록엔 보이되 합계에서 제외
           hidden: false,
           couple_id: coupleId,
           memo,
@@ -145,25 +171,29 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
         return
       }
 
-      // 중복 체크
-      const { data: existing } = await supabase
-        .from('transactions')
-        .select('name, amount, date')
-        .eq('couple_id', coupleId)
-        .gte('date', startDate || '2000-01-01')
-        .lte('date', endDate || '2099-12-31')
-
-      const existingSet = new Set((existing || []).map(t => `${t.date}|${t.name}|${t.amount}`))
+      // 중복 체크 (날짜|이름|금액)
+      const existingMap = {}
+      for (const t of existingAll) {
+        const key = `${t.date}|${t.name}|${t.amount}`
+        if (!existingMap[key]) existingMap[key] = []
+        existingMap[key].push(t)
+      }
       const newTxs = []
       const dupTxs = []
+      const fixIds = []
       for (const tx of txList) {
         const key = `${tx.date}|${tx.name}|${tx.amount}`
-        if (existingSet.has(key)) dupTxs.push(tx)
-        else newTxs.push(tx)
+        if (existingMap[key]) {
+          dupTxs.push(tx)
+          // 예전에 가져온 내계좌이체가 합계에 포함돼 있으면 제외 처리 대상
+          if (tx.excluded) existingMap[key].filter(t => !t.excluded).forEach(t => fixIds.push(t.id))
+        } else newTxs.push(tx)
       }
 
       setParsed(newTxs)
       setDuplicates(dupTxs)
+      setTransferFixIds([...new Set(fixIds)])
+      setLearnedCount(learnedHits)
       setStep('preview')
     } catch (e) {
       setError('파일을 읽는 중 오류가 발생했어요: ' + e.message)
@@ -172,10 +202,19 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
   }
 
   async function handleConfirm() {
-    if (parsed.length === 0) return
+    if (parsed.length === 0 && transferFixIds.length === 0) return
     setLoading(true)
     try {
-      await onImport(parsed)
+      if (parsed.length > 0) setInserted((await onImport(parsed)) || [])
+
+      // 기존 내계좌이체 내역 제외 처리
+      for (let i = 0; i < transferFixIds.length; i += 200) {
+        const ids = transferFixIds.slice(i, i + 200)
+        const { error: fixError } = await supabase.from('transactions')
+          .update({ excluded: true, category: '내계좌이체', icon: CATEGORY_ICONS['내계좌이체'] })
+          .in('id', ids)
+        if (fixError) throw fixError
+      }
 
       const now = new Date().toISOString()
       const nextStartDate = (() => {
@@ -213,6 +252,9 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
     }
     setLoading(false)
   }
+
+  const canConfirm = parsed.length > 0 || transferFixIds.length > 0
+  const reviewList = inserted.filter(t => !t.excluded)
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
@@ -282,6 +324,14 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
                 </div>
               </div>
 
+              {(transferFixIds.length > 0 || learnedCount > 0 || parsed.some(t => t.excluded)) && (
+                <div style={{ padding: '10px 12px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 12, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+                  {parsed.some(t => t.excluded) && <div>↔️ 내계좌이체 {parsed.filter(t => t.excluded).length}건은 합계에서 제외돼요</div>}
+                  {transferFixIds.length > 0 && <div>↔️ 이미 있는 내계좌이체 {transferFixIds.length}건을 합계에서 제외해요</div>}
+                  {learnedCount > 0 && <div>🏷️ {learnedCount}건은 예전에 지정한 카테고리로 넣어요</div>}
+                </div>
+              )}
+
               {parsed.length > 0 && (
                 <div style={{ maxHeight: 280, overflowY: 'auto', marginBottom: 16 }}>
                   {parsed.slice(0, 30).map((tx, i) => (
@@ -308,13 +358,13 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
               )}
 
               <div style={{ display: 'flex', gap: 10 }}>
-                <button onClick={() => { setStep('upload'); setParsed([]); setDuplicates([]); setError('') }}
+                <button onClick={() => { setStep('upload'); setParsed([]); setDuplicates([]); setTransferFixIds([]); setLearnedCount(0); setError('') }}
                   style={{ flex: 1, padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'none', fontSize: 14, fontWeight: 600, cursor: 'pointer', color: 'var(--text-secondary)' }}>
                   다시 선택
                 </button>
-                <button onClick={handleConfirm} disabled={loading || parsed.length === 0}
-                  style={{ flex: 2, padding: '14px', borderRadius: 'var(--radius-md)', border: 'none', background: parsed.length > 0 ? 'var(--blue)' : 'var(--border)', color: 'white', fontSize: 14, fontWeight: 700, cursor: parsed.length > 0 ? 'pointer' : 'default' }}>
-                  {loading ? '저장 중...' : `${parsed.length}건 가져오기`}
+                <button onClick={handleConfirm} disabled={loading || !canConfirm}
+                  style={{ flex: 2, padding: '14px', borderRadius: 'var(--radius-md)', border: 'none', background: canConfirm ? 'var(--blue)' : 'var(--border)', color: 'white', fontSize: 14, fontWeight: 700, cursor: canConfirm ? 'pointer' : 'default' }}>
+                  {loading ? '저장 중...' : parsed.length > 0 ? `${parsed.length}건 가져오기` : `내계좌이체 ${transferFixIds.length}건 제외하기`}
                 </button>
               </div>
             </>
@@ -324,10 +374,24 @@ export default function ImportModal({ onClose, onImport, coupleId, who, userId }
             <div style={{ textAlign: 'center', padding: '30px 0' }}>
               <CheckCircle size={52} color="var(--green)" style={{ marginBottom: 16 }} />
               <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>가져오기 완료!</div>
-              <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 28 }}>{parsed.length}건이 추가됐어요.</div>
-              <button onClick={onClose} style={{ padding: '14px 40px', borderRadius: 'var(--radius-md)', background: 'var(--blue)', color: 'white', border: 'none', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
-                확인
-              </button>
+              <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 28 }}>
+                {parsed.length}건이 추가됐어요.
+                {transferFixIds.length > 0 && <><br />내계좌이체 {transferFixIds.length}건을 합계에서 제외했어요.</>}
+              </div>
+              {reviewList.length > 0 && onReview ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 10px' }}>
+                  <button onClick={() => onReview(reviewList)} style={{ padding: '14px', borderRadius: 'var(--radius-md)', background: 'var(--blue)', color: 'white', border: 'none', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+                    새 내역 {reviewList.length}건 카테고리·메모 확인하기
+                  </button>
+                  <button onClick={onClose} style={{ padding: '12px', borderRadius: 'var(--radius-md)', background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: 14, cursor: 'pointer' }}>
+                    나중에 할게요
+                  </button>
+                </div>
+              ) : (
+                <button onClick={onClose} style={{ padding: '14px 40px', borderRadius: 'var(--radius-md)', background: 'var(--blue)', color: 'white', border: 'none', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
+                  확인
+                </button>
+              )}
             </div>
           )}
         </div>
