@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { X, CheckCircle, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, isOwnTransfer, CATEGORY_ICONS, fetchAllRows, normalizeName } from '@/lib/data'
+import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, isOwnTransfer, CATEGORY_ICONS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, fetchAllRows, normalizeName } from '@/lib/data'
 
 function todayParts() {
   const now = new Date()
@@ -116,8 +116,10 @@ export default function ImportModal({ onClose, onImport, onReview, coupleId, who
       const learned = {}
       for (const t of existingAll) {
         const key = `${normalizeName(t.name)}|${t.amount > 0 ? '+' : '-'}`
-        if (learned[key] || !t.category || ['기타', '수입', '내계좌이체'].includes(t.category)) continue
-        learned[key] = { category: t.category, icon: t.icon }
+        // 고정 카테고리에 있는 것만 기억 ('기타'와 예전 카테고리는 제외)
+        const valid = t.amount > 0 ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
+        if (learned[key] || t.category === '기타' || !valid.some(c => c.name === t.category)) continue
+        learned[key] = { category: t.category, icon: CATEGORY_ICONS[t.category] }
       }
       let learnedHits = 0
 

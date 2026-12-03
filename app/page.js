@@ -146,9 +146,9 @@ export default function App() {
       {activeTab === 'fixed' && <FixedScreen transactions={transactions} fixedList={fixedList} coupleId={profile.couple_id} />}
       {activeTab === 'analysis' && <AnalysisScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
       {activeTab === 'settings' && <SettingsScreen onImport={() => setShowImport(true)} onSignOut={handleSignOut} user={user} profile={profile} coupleId={profile.couple_id} />}
-      {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} coupleId={profile.couple_id} />}
+      {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} onReview={list => { setShowImport(false); setReviewList(list) }} coupleId={profile.couple_id} who={profile.role} userId={user.id} />}
-      {reviewList && <ReviewModal list={reviewList} coupleId={profile.couple_id} onClose={() => setReviewList(null)} />}
+      {reviewList && <ReviewModal list={reviewList} onClose={() => setReviewList(null)} />}
       <div className="bottom-nav">
         <div className={`nav-item ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>
           <Home size={22} /><span>홈</span>

@@ -1,28 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { X } from 'lucide-react'
-import { supabase } from '@/lib/data'
-
-const EXPENSE_CATEGORIES = [
-  { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
-  { name: '교통', icon: '⛽' }, { name: '주거', icon: '🏠' },
-  { name: '건강', icon: '🏥' }, { name: '여가', icon: '🎮' },
-  { name: '쇼핑', icon: '🛍️' }, { name: '금융', icon: '💳' },
-  { name: '기타', icon: '💳' },
-]
-
-const INCOME_CATEGORIES = [
-  { name: '급여', icon: '💰' }, { name: '기타수입', icon: '💸' }, { name: '환급', icon: '↩️' },
-]
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/data'
 
 const PAYMENT_METHODS = [
   '현대카드', '삼성카드', '신한카드', '국민카드', '롯데카드', '하나카드',
   '토스뱅크', '카카오페이', '네이버페이', '현금', '계좌이체', '기타',
 ]
 
-export default function AddTransactionModal({ onClose, onAdd, coupleId }) {
-  const [customCats, setCustomCats] = useState(null)
+export default function AddTransactionModal({ onClose, onAdd }) {
   const [form, setForm] = useState({
     name: '',
     amount: '',
@@ -34,25 +21,7 @@ export default function AddTransactionModal({ onClose, onAdd, coupleId }) {
     payment_method: '',
   })
 
-  // 설정에서 관리하는 커플별 카테고리 불러오기 (없으면 기본값 사용)
-  useEffect(() => {
-    if (!coupleId) return
-    supabase.from('categories').select('*').eq('couple_id', coupleId).order('created_at')
-      .then(({ data }) => {
-        if (!data || data.length === 0) return
-        setCustomCats(data)
-        // 선택된 카테고리가 커플 목록에 없으면 첫 번째로 맞춤
-        setForm(f => {
-          const list = data.filter(c => c.type === f.type)
-          if (list.length === 0 || list.some(c => c.name === f.category)) return f
-          return { ...f, category: list[0].name }
-        })
-      })
-  }, [coupleId])
-
   function getCategories(type) {
-    const custom = customCats?.filter(c => c.type === type)
-    if (custom && custom.length > 0) return custom
     return type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES
   }
 

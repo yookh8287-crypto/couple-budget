@@ -1,42 +1,22 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { X, ChevronLeft, ChevronRight, Check } from 'lucide-react'
 import PointField from './PointField'
-import { supabase, CATEGORY_ICONS, normalizeName, notifyDataChanged, pointsOf } from '@/lib/data'
-
-const FALLBACK = {
-  expense: ['식비', '외식', '카페', '교통', '주거', '건강', '여가', '쇼핑', '금융', '기타'],
-  income: ['급여', '기타수입', '환급'],
-}
+import { supabase, EXPENSE_CATEGORIES, INCOME_CATEGORIES, normalizeName, notifyDataChanged, pointsOf } from '@/lib/data'
 
 // 가져온 새 내역을 한 장씩 넘기며 카테고리·메모 확인
-export default function ReviewModal({ list, coupleId, onClose }) {
+export default function ReviewModal({ list, onClose }) {
   const [idx, setIdx] = useState(0)
   const [drafts, setDrafts] = useState(() =>
     Object.fromEntries(list.map(t => [t.id, { category: t.category, icon: t.icon, memo: t.memo || '', points: pointsOf(t), touched: false }]))
   )
-  const [cats, setCats] = useState({
-    expense: FALLBACK.expense.map(name => ({ name, icon: CATEGORY_ICONS[name] })),
-    income: FALLBACK.income.map(name => ({ name, icon: CATEGORY_ICONS[name] })),
-  })
   const [saving, setSaving] = useState(false)
   const savedRef = useRef({}) // 이 화면에서 이미 저장한 값
 
-  useEffect(() => {
-    supabase.from('categories').select('name, icon, type').eq('couple_id', coupleId).order('created_at')
-      .then(({ data }) => {
-        if (!data || data.length === 0) return
-        setCats({
-          expense: data.filter(c => c.type === 'expense'),
-          income: data.filter(c => c.type === 'income'),
-        })
-      })
-  }, [coupleId])
-
   const tx = list[idx]
   const draft = drafts[tx.id]
-  const options = tx.amount > 0 ? cats.income : cats.expense
+  const options = tx.amount > 0 ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
   const isLast = idx === list.length - 1
 
   // 카테고리 선택 → 아직 손대지 않은 같은 가게 내역에도 미리 적용

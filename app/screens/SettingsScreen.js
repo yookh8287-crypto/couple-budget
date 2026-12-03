@@ -1,23 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Link, ChevronRight, Users, Download, Pencil, Check, X, Tag, LogOut, Moon, Sun, Plus, Trash2 } from 'lucide-react'
+import { Link, ChevronRight, Users, Download, LogOut, Moon, Sun } from 'lucide-react'
 import { supabase } from '@/lib/data'
-
-const DEFAULT_EXPENSE_CATS = [
-  { name: '식비', icon: '🛒', type: 'expense' }, { name: '외식', icon: '🍽️', type: 'expense' },
-  { name: '카페', icon: '☕', type: 'expense' }, { name: '교통', icon: '⛽', type: 'expense' },
-  { name: '주거', icon: '🏠', type: 'expense' },
-  { name: '건강', icon: '🏥', type: 'expense' },
-  { name: '여가', icon: '🎮', type: 'expense' }, { name: '쇼핑', icon: '🛍️', type: 'expense' },
-  { name: '금융', icon: '💳', type: 'expense' },
-  { name: '기타', icon: '💳', type: 'expense' },
-]
-
-const DEFAULT_INCOME_CATS = [
-  { name: '급여', icon: '💰', type: 'income' }, { name: '기타수입', icon: '💸', type: 'income' },
-  { name: '환급', icon: '↩️', type: 'income' },
-]
 
 function formatDateTimeKR(isoStr) {
   if (!isoStr) return null
@@ -34,16 +19,9 @@ function Toggle({ value, onChange }) {
 }
 
 export default function SettingsScreen({ onImport, onSignOut, user, profile, coupleId }) {
-  const [expenseCats, setExpenseCats] = useState(DEFAULT_EXPENSE_CATS)
-  const [incomeCats, setIncomeCats] = useState(DEFAULT_INCOME_CATS)
-  const [showCatList, setShowCatList] = useState(false)
-  const [catType, setCatType] = useState('expense')
-  const [editingCat, setEditingCat] = useState(null)
-  const [showCatEdit, setShowCatEdit] = useState(false)
   const [darkMode, setDarkMode] = useState(false)
   const [coupleCode, setCoupleCode] = useState('')
   const [partnerProfile, setPartnerProfile] = useState(null)
-  const [catLoading, setCatLoading] = useState(false)
   const [lastImportAt, setLastImportAt] = useState(null)
   const [lastImportDate, setLastImportDate] = useState(null)
 
@@ -52,25 +30,8 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     setDarkMode(theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches))
     if (coupleId) {
       loadCoupleInfo()
-      loadCategories()
     }
   }, [coupleId])
-
-  async function loadCategories() {
-    const { data } = await supabase.from('categories').select('*').eq('couple_id', coupleId).order('created_at')
-    if (data && data.length > 0) {
-      setExpenseCats(data.filter(c => c.type === 'expense'))
-      setIncomeCats(data.filter(c => c.type === 'income'))
-    } else {
-      await saveDefaultCategories()
-    }
-  }
-
-  async function saveDefaultCategories() {
-    const all = [...DEFAULT_EXPENSE_CATS, ...DEFAULT_INCOME_CATS].map(c => ({ ...c, couple_id: coupleId }))
-    await supabase.from('categories').insert(all)
-    await loadCategories()
-  }
 
   async function loadCoupleInfo() {
     const { data } = await supabase.from('couples').select('code').eq('id', coupleId).single()
@@ -99,42 +60,6 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
     localStorage.setItem('theme', next ? 'dark' : 'light')
     document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light')
   }
-
-  function startEdit(type, index) {
-    const cat = type === 'expense' ? expenseCats[index] : incomeCats[index]
-    setEditingCat({ ...cat, index, catType: type })
-    setShowCatEdit(true)
-  }
-
-  async function saveEdit() {
-    if (!editingCat.name.trim()) return
-    setCatLoading(true)
-    if (editingCat.id) {
-      await supabase.from('categories').update({ name: editingCat.name, icon: editingCat.icon }).eq('id', editingCat.id)
-    }
-    await loadCategories()
-    setCatLoading(false)
-    setShowCatEdit(false)
-  }
-
-  async function addCategory(type) {
-    const newCat = { name: '새 카테고리', icon: '📌', type, couple_id: coupleId }
-    const { data } = await supabase.from('categories').insert([newCat]).select().single()
-    if (data) {
-      setEditingCat({ ...data, index: -1, catType: type })
-      setShowCatEdit(true)
-      await loadCategories()
-    }
-  }
-
-  async function deleteCategory(cat) {
-    if (!cat.id) return
-    await supabase.from('categories').delete().eq('id', cat.id)
-    await loadCategories()
-  }
-
-
-  const currentCats = catType === 'expense' ? expenseCats : incomeCats
 
   return (
     <div style={{ paddingBottom: 90 }}>
@@ -229,92 +154,7 @@ export default function SettingsScreen({ onImport, onSignOut, user, profile, cou
         </button>
       </div>
 
-      {/* 카테고리 관리 */}
-      <div className="card" style={{ marginTop: 10 }}>
-        <button onClick={() => setShowCatList(true)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Tag size={18} color="var(--blue)" />
-            <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>카테고리 관리</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>지출 {expenseCats.length}개 · 수입 {incomeCats.length}개</span>
-            <ChevronRight size={16} color="var(--text-tertiary)" />
-          </div>
-        </button>
-      </div>
-
       <div style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: 'var(--text-tertiary)' }}>우리 가계부 v0.1.0</div>
-
-      {/* 카테고리 목록 모달 */}
-      {showCatList && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 50, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => setShowCatList(false)}>
-          <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 430, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
-            <div style={{ padding: '20px 20px 12px', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <span style={{ fontSize: 16, fontWeight: 700 }}>카테고리 관리</span>
-                <button onClick={() => setShowCatList(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={22} /></button>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {['expense', 'income'].map(type => (
-                  <button key={type} onClick={() => setCatType(type)} style={{ flex: 1, padding: '8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', fontSize: 13, fontWeight: 500, cursor: 'pointer', background: catType === type ? 'var(--blue)' : 'var(--bg-primary)', color: catType === type ? 'white' : 'var(--text-secondary)' }}>
-                    {type === 'expense' ? '지출' : '수입'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ overflowY: 'auto', flex: 1, padding: '8px 16px 12px' }}>
-              {currentCats.map((cat, i) => (
-                <div key={cat.id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginTop: 8 }}>
-                  <span style={{ fontSize: 15 }}>{cat.icon} {cat.name}</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button onClick={() => startEdit(catType, i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--blue)', fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Pencil size={13} /> 수정
-                    </button>
-                    <button onClick={() => deleteCategory(cat)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--red)' }}>
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div style={{ padding: '8px 16px 24px' }}>
-              <button onClick={() => addCategory(catType)} style={{ width: '100%', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px dashed var(--border)', background: 'none', fontSize: 13, color: 'var(--blue)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontWeight: 600 }}>
-                <Plus size={15} /> 카테고리 추가
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 카테고리 수정 모달 */}
-      {showCatEdit && editingCat && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 60, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={() => setShowCatEdit(false)}>
-          <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', padding: '24px 20px 40px', width: '100%', maxWidth: 430 }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <span style={{ fontSize: 17, fontWeight: 700 }}>카테고리 수정</span>
-              <button onClick={() => setShowCatEdit(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={22} /></button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>아이콘 (이모지 입력)</div>
-                <input value={editingCat.icon} onChange={e => setEditingCat(prev => ({ ...prev, icon: e.target.value }))} style={{ width: '100%', padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 24, outline: 'none', background: 'var(--bg-primary)' }} />
-              </div>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>카테고리 이름</div>
-                <input value={editingCat.name} onChange={e => setEditingCat(prev => ({ ...prev, name: e.target.value }))} style={{ width: '100%', padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 14, outline: 'none', background: 'var(--bg-primary)', color: 'var(--text-primary)' }} />
-              </div>
-              <div style={{ padding: '12px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', textAlign: 'center' }}>
-                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>미리보기: </span>
-                <span style={{ fontSize: 15, fontWeight: 600 }}>{editingCat.icon} {editingCat.name}</span>
-              </div>
-            </div>
-            <button onClick={saveEdit} disabled={catLoading} style={{ width: '100%', marginTop: 20, padding: '16px', borderRadius: 'var(--radius-md)', background: 'var(--blue)', color: 'white', border: 'none', fontSize: 16, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <Check size={18} /> {catLoading ? '저장 중...' : '저장하기'}
-            </button>
-          </div>
-        </div>
-      )}
-
     </div>
   )
 }

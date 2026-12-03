@@ -3,19 +3,7 @@
 import { useState, useEffect } from 'react'
 import { X, Check } from 'lucide-react'
 import PointField from './PointField'
-import { supabase, syncRecurringFlag, notifyDataChanged, pointsOf } from '@/lib/data'
-
-const DEFAULT_EXPENSE_CATS = [
-  { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
-  { name: '교통', icon: '⛽' }, { name: '주거', icon: '🏠' },
-  { name: '건강', icon: '🏥' }, { name: '여가', icon: '🎮' },
-  { name: '쇼핑', icon: '🛍️' }, { name: '금융', icon: '💳' },
-  { name: '기타', icon: '💳' },
-]
-
-const DEFAULT_INCOME_CATS = [
-  { name: '급여', icon: '💰' }, { name: '기타수입', icon: '💸' }, { name: '환급', icon: '↩️' },
-]
+import { supabase, syncRecurringFlag, notifyDataChanged, pointsOf, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/data'
 
 function Toggle({ value, onChange }) {
   return (
@@ -44,17 +32,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
   const [saving, setSaving] = useState(false)
   const [sameNameCount, setSameNameCount] = useState(0)
   const [applyAll, setApplyAll] = useState(true)
-  const [categories, setCategories] = useState(isIncome ? DEFAULT_INCOME_CATS : DEFAULT_EXPENSE_CATS)
-
-  // Supabase에서 커플 카테고리 불러오기
-  useEffect(() => {
-    if (!coupleId) return
-    const type = isIncome ? 'income' : 'expense'
-    supabase.from('categories').select('*').eq('couple_id', coupleId).eq('type', type).order('created_at')
-      .then(({ data }) => {
-        if (data && data.length > 0) setCategories(data)
-      })
-  }, [coupleId, isIncome])
+  const categories = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
 
   // 같은 가게(이름) 다른 내역 수 — 카테고리 일괄 변경용
   useEffect(() => {
@@ -154,7 +132,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
             </div>
           </div>
 
-          {/* 카테고리 - Supabase에서 불러온 목록 */}
+          {/* 카테고리 */}
           <div>
             <label style={labelStyle}>카테고리</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
