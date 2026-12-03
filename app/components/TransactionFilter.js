@@ -1,5 +1,7 @@
 'use client'
 
+import { netAmount } from '@/lib/data'
+
 export const FILTER_OPTIONS = [
   { key: 'latest', label: '최신순' },
   { key: 'oldest', label: '오래된순' },
@@ -16,8 +18,8 @@ export function applyFilter(list, filter) {
 
   if (filter === 'latest') result.sort((a, b) => new Date(b.date) - new Date(a.date))
   else if (filter === 'oldest') result.sort((a, b) => new Date(a.date) - new Date(b.date))
-  else if (filter === 'amount_high') result.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
-  else if (filter === 'amount_low') result.sort((a, b) => Math.abs(a.amount) - Math.abs(b.amount))
+  else if (filter === 'amount_high') result.sort((a, b) => netAmount(b) - netAmount(a))
+  else if (filter === 'amount_low') result.sort((a, b) => netAmount(a) - netAmount(b))
   else if (filter === 'expense') result.sort((a, b) => new Date(b.date) - new Date(a.date))
   else if (filter === 'income') result.sort((a, b) => new Date(b.date) - new Date(a.date))
 

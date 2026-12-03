@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { X, Check } from 'lucide-react'
-import { supabase, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
+import PointField from './PointField'
+import { supabase, syncRecurringFlag, notifyDataChanged, pointsOf } from '@/lib/data'
 
 const DEFAULT_EXPENSE_CATS = [
   { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
@@ -40,6 +41,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
   const [unnecessary, setUnnecessary] = useState(tx.unnecessary || false)
   const [excluded, setExcluded] = useState(tx.excluded || false)
   const [recurring, setRecurring] = useState(tx.recurring || false)
+  const [points, setPoints] = useState(pointsOf(tx))
   const [saving, setSaving] = useState(false)
   const [sameNameCount, setSameNameCount] = useState(0)
   const [applyAll, setApplyAll] = useState(true)
@@ -70,6 +72,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
     try {
       const icon = categories.find(c => c.name === category)?.icon || tx.icon
       const updates = { category, icon, memo, unnecessary, excluded, recurring }
+      if (points !== pointsOf(tx)) updates.points_used = points
 
       const { error } = await supabase.from('transactions').update(updates).eq('id', tx.id)
       if (error) throw error
@@ -121,6 +124,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
       onUpdate({ ...tx, ...updates })
     } catch (e) {
       console.error(e)
+      alert('저장하지 못했어요. 잠시 후 다시 시도해주세요.')
     }
     setSaving(false)
   }
@@ -190,6 +194,8 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
               }}
             />
           </div>
+
+          {!isIncome && <PointField total={Math.abs(tx.amount)} value={points} onChange={setPoints} />}
 
           {/* 토글 옵션 - 지출만 */}
           {!isIncome && (

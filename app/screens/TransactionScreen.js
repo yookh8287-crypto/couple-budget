@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import TransactionItem from '@/app/components/TransactionItem'
 import TransactionFilter, { applyFilter } from '@/app/components/TransactionFilter'
-import { formatKRW, filterByMember, fixedNameSet, isFixedTx } from '@/lib/data'
+import { formatKRW, filterByMember, fixedNameSet, isFixedTx, netAmount } from '@/lib/data'
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
 const DAYS = ['일','월','화','수','목','금','토']
@@ -47,7 +47,7 @@ export default function TransactionScreen({ transactions, fixedList = [], onTogg
     const day = new Date(t.date).getDate()
     if (!dayTotals[day]) dayTotals[day] = { income: 0, expense: 0 }
     if (t.amount > 0) dayTotals[day].income += t.amount
-    else dayTotals[day].expense += Math.abs(t.amount)
+    else dayTotals[day].expense += netAmount(t)
   })
 
   // 목록은 excluded 포함 (TransactionItem에서 그레이+취소선 처리)
@@ -61,7 +61,7 @@ export default function TransactionScreen({ transactions, fixedList = [], onTogg
     : applyFilter(kindFiltered, filter)
 
   const totalIncome = activeFiltered.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0)
-  const totalExpense = activeFiltered.filter(t => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0)
+  const totalExpense = activeFiltered.filter(t => t.amount < 0).reduce((s, t) => s + netAmount(t), 0)
 
   return (
     <div style={{ paddingBottom: 90 }}>

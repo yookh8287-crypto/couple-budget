@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { X, ChevronLeft, ChevronRight, Check } from 'lucide-react'
-import { supabase, CATEGORY_ICONS, normalizeName, notifyDataChanged } from '@/lib/data'
+import PointField from './PointField'
+import { supabase, CATEGORY_ICONS, normalizeName, notifyDataChanged, pointsOf } from '@/lib/data'
 
 const FALLBACK = {
   expense: ['식비', '외식', '카페', '교통', '주거', '구독', '건강', '의료', '여가', '쇼핑', '교육', '금융', '기타'],
@@ -13,13 +14,14 @@ const FALLBACK = {
 export default function ReviewModal({ list, coupleId, onClose }) {
   const [idx, setIdx] = useState(0)
   const [drafts, setDrafts] = useState(() =>
-    Object.fromEntries(list.map(t => [t.id, { category: t.category, icon: t.icon, memo: t.memo || '', touched: false }]))
+    Object.fromEntries(list.map(t => [t.id, { category: t.category, icon: t.icon, memo: t.memo || '', points: pointsOf(t), touched: false }]))
   )
   const [cats, setCats] = useState({
     expense: FALLBACK.expense.map(name => ({ name, icon: CATEGORY_ICONS[name] })),
     income: FALLBACK.income.map(name => ({ name, icon: CATEGORY_ICONS[name] })),
   })
   const [saving, setSaving] = useState(false)
+  const savedRef = useRef({}) // 이 화면에서 이미 저장한 값
 
   useEffect(() => {
     supabase.from('categories').select('name, icon, type').eq('couple_id', coupleId).order('created_at')
@@ -55,19 +57,32 @@ export default function ReviewModal({ list, coupleId, onClose }) {
     setDrafts(prev => ({ ...prev, [tx.id]: { ...prev[tx.id], memo, touched: true } }))
   }
 
+  function setPoints(points) {
+    setDrafts(prev => ({ ...prev, [tx.id]: { ...prev[tx.id], points, touched: true } }))
+  }
+
   // 바뀐 것만 저장
   async function saveCurrent() {
     const d = drafts[tx.id]
-    if (d.category === tx.category && d.memo === (tx.memo || '')) return
-    await supabase.from('transactions')
-      .update({ category: d.category, icon: d.icon, memo: d.memo })
-      .eq('id', tx.id)
+    const base = savedRef.current[tx.id] || { category: tx.category, memo: tx.memo || '', points: pointsOf(tx) }
+    if (d.category === base.category && d.memo === base.memo && d.points === base.points) return true
+    const updates = { category: d.category, icon: d.icon, memo: d.memo }
+    if (d.points !== base.points) updates.points_used = d.points
+    const { error } = await supabase.from('transactions').update(updates).eq('id', tx.id)
+    if (error) {
+      console.error(error)
+      alert('저장하지 못했어요. 잠시 후 다시 시도해주세요.')
+      return false
+    }
+    savedRef.current[tx.id] = d
+    return true
   }
 
   async function go(delta) {
     setSaving(true)
-    await saveCurrent()
+    const ok = await saveCurrent()
     setSaving(false)
+    if (!ok) return
     if (delta > 0 && isLast) { finish(); return }
     setIdx(i => Math.min(Math.max(i + delta, 0), list.length - 1))
   }
@@ -131,6 +146,12 @@ export default function ReviewModal({ list, coupleId, onClose }) {
             placeholder="예: 친구 생일 저녁"
             style={{ width: '100%', padding: '12px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', fontSize: 16, outline: 'none', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
           />
+
+          {tx.amount < 0 && (
+            <div style={{ marginTop: 18 }}>
+              <PointField key={tx.id} total={Math.abs(tx.amount)} value={draft.points} onChange={setPoints} />
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 10, padding: '12px 20px 28px', borderTop: '1px solid var(--border)' }}>

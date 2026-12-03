@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { Settings2, Plus } from 'lucide-react'
 import FixedExpenseModal from '../components/FixedExpenseModal'
-import { supabase, formatKRW, normalizeName, txInMonth, findFixedCandidates, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
+import { supabase, formatKRW, normalizeName, txInMonth, findFixedCandidates, syncRecurringFlag, notifyDataChanged, pointsOf } from '@/lib/data'
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
 const WHO_LABEL = { h: '남편', w: '아내', both: '공동' }
@@ -45,19 +45,22 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
     const key = normalizeName(f.name)
     const matched = monthTx.filter(t => normalizeName(t.name) === key)
     const paid = matched.reduce((s, t) => s + Math.abs(t.amount), 0)
+    const points = matched.reduce((s, t) => s + pointsOf(t), 0)
     const expected = Math.abs(f.amount)
     return {
       ...f,
       expected,
-      paid,
+      paid, // 결제 금액 (포인트 포함, 등록 금액과 비교용)
+      points,
       diff: matched.length > 0 ? paid - expected : 0,
       paidDate: matched[0]?.date,
       status: getStatus(matched, f.day_of_month, year, monthIdx),
     }
   }), [fixedList, monthTx, year, monthIdx])
 
-  const expectedTotal = rows.reduce((s, r) => s + r.expected, 0)
-  const paidTotal = rows.reduce((s, r) => s + r.paid, 0)
+  const expectedTotal = rows.reduce((s, r) => s + Math.max(0, r.expected - r.points), 0)
+  const paidTotal = rows.reduce((s, r) => s + r.paid - r.points, 0)
+  const pointTotal = rows.reduce((s, r) => s + r.points, 0)
   const paidCount = rows.filter(r => r.status === 'paid').length
   const income = monthTx.filter(t => t.amount > 0 && !t.excluded).reduce((s, t) => s + t.amount, 0)
   const incomeRatio = income > 0 ? Math.round((expectedTotal / income) * 100) : null
@@ -94,7 +97,7 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
     else notifyDataChanged()
   }
 
-  const pct = expectedTotal > 0 ? Math.min(100, Math.round((paidTotal / expectedTotal) * 100)) : 0
+  const pct = expectedTotal > 0 ? Math.min(100, Math.round((paidTotal / expectedTotal) * 100)) : paidCount > 0 ? 100 : 0
 
   return (
     <div style={{ paddingBottom: 90 }}>
@@ -111,7 +114,7 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
 
       {/* 요약 */}
       <div className="card" style={{ marginTop: 12 }}>
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>월 고정 지출 (등록 기준)</div>
+        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>월 고정 지출 (등록 기준{pointTotal > 0 ? `, 🎁 포인트 ${formatKRW(pointTotal)} 제외` : ''})</div>
         <div style={{ fontSize: 28, fontWeight: 700, marginBottom: 14 }}>{formatKRW(expectedTotal)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
           <div className="stat-box">
@@ -183,7 +186,8 @@ export default function FixedScreen({ transactions, fixedList, coupleId }) {
                 </div>
               </div>
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{formatKRW(r.status === 'paid' ? r.paid : r.expected)}</div>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{formatKRW(r.status === 'paid' ? r.paid - r.points : r.expected)}</div>
+                {r.points > 0 && <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>🎁 {formatKRW(r.points)} 사용</div>}
                 <span style={{ fontSize: 10, fontWeight: 600, color: st.color, background: st.bg, padding: '2px 7px', borderRadius: 6 }}>{st.label}</span>
               </div>
             </div>

@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend } from 'recharts'
-import { getCategoryTotals, formatKRW, formatMan, fixedNameSet, monthStats, comparePeriod, buildCutSuggestions } from '@/lib/data'
+import { getCategoryTotals, formatKRW, formatMan, fixedNameSet, monthStats, comparePeriod, buildCutSuggestions, netAmount } from '@/lib/data'
 import { SlidersHorizontal, X, Check } from 'lucide-react'
 import TransactionItem from '@/app/components/TransactionItem'
 
@@ -104,20 +104,20 @@ export default function AnalysisScreen({ transactions, fixedList = [], onToggleU
   const variableDelta = statsPart.variable - prevPart.variable
   const expenses = monthTx.filter(t => t.amount < 0)
   const unnecessaryItems = expenses.filter(t => t.unnecessary)
-  const unnecessaryTotal = unnecessaryItems.reduce((s, t) => s + Math.abs(t.amount), 0)
-  const husbandExp = monthTx.filter(t => t.amount < 0 && (t.who === 'h' || t.who === 'both')).reduce((s, t) => s + Math.abs(t.amount), 0)
-  const wifeExp = monthTx.filter(t => t.amount < 0 && (t.who === 'w' || t.who === 'both')).reduce((s, t) => s + Math.abs(t.amount), 0)
+  const unnecessaryTotal = unnecessaryItems.reduce((s, t) => s + netAmount(t), 0)
+  const husbandExp = monthTx.filter(t => t.amount < 0 && (t.who === 'h' || t.who === 'both')).reduce((s, t) => s + netAmount(t), 0)
+  const wifeExp = monthTx.filter(t => t.amount < 0 && (t.who === 'w' || t.who === 'both')).reduce((s, t) => s + netAmount(t), 0)
 
   // 비교 탭 데이터
   const aExpenses = aTx.filter(t => t.amount < 0)
   const bExpenses = bTx.filter(t => t.amount < 0)
-  const aTotalExp = aExpenses.reduce((s, t) => s + Math.abs(t.amount), 0)
-  const bTotalExp = bExpenses.reduce((s, t) => s + Math.abs(t.amount), 0)
+  const aTotalExp = aExpenses.reduce((s, t) => s + netAmount(t), 0)
+  const bTotalExp = bExpenses.reduce((s, t) => s + netAmount(t), 0)
   const diff = bTotalExp - aTotalExp
   const aCatTotals = getCategoryTotals(aTx)
   const bCatTotals = getCategoryTotals(bTx)
-  const aUnnecessary = aExpenses.filter(t => t.unnecessary).reduce((s, t) => s + Math.abs(t.amount), 0)
-  const bUnnecessary = bExpenses.filter(t => t.unnecessary).reduce((s, t) => s + Math.abs(t.amount), 0)
+  const aUnnecessary = aExpenses.filter(t => t.unnecessary).reduce((s, t) => s + netAmount(t), 0)
+  const bUnnecessary = bExpenses.filter(t => t.unnecessary).reduce((s, t) => s + netAmount(t), 0)
 
   const compareData = [...new Set([...aCatTotals.map(c => c.name), ...bCatTotals.map(c => c.name)])]
     .slice(0, 7)
@@ -126,6 +126,10 @@ export default function AnalysisScreen({ transactions, fixedList = [], onToggleU
       [MONTHS[aMonth]]: aCatTotals.find(c => c.name === name)?.amount || 0,
       [MONTHS[bMonth]]: bCatTotals.find(c => c.name === name)?.amount || 0,
     }))
+
+  // 카테고리 모달 목록 (모달 안에서 바꾼 내용이 바로 보이도록 최신 값 사용)
+  const modalIds = new Set((categoryModal?.list || []).map(t => t.id))
+  const modalList = transactions.filter(t => modalIds.has(t.id))
 
   // 활성 필터 개수
   const activeFilterCount = (filterWho !== 'all' ? 1 : 0) + (filterPayment !== '전체' ? 1 : 0)
@@ -322,7 +326,7 @@ export default function AnalysisScreen({ transactions, fixedList = [], onToggleU
                       <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{tx.category}</div>
                     </div>
                   </div>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--red)' }}>-{formatKRW(Math.abs(tx.amount))}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--red)' }}>-{formatKRW(netAmount(tx))}</span>
                 </div>
               ))
             )}
@@ -411,8 +415,8 @@ export default function AnalysisScreen({ transactions, fixedList = [], onToggleU
           <div className="card" style={{ marginTop: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>사용자별 비교</div>
             {[['👨 남편', 'h', '#3182f6'], ['👩 아내', 'w', '#f06292']].map(([label, who, color]) => {
-              const aVal = aTx.filter(t => t.amount < 0 && (t.who === who || t.who === 'both')).reduce((s, t) => s + Math.abs(t.amount), 0)
-              const bVal = bTx.filter(t => t.amount < 0 && (t.who === who || t.who === 'both')).reduce((s, t) => s + Math.abs(t.amount), 0)
+              const aVal = aTx.filter(t => t.amount < 0 && (t.who === who || t.who === 'both')).reduce((s, t) => s + netAmount(t), 0)
+              const bVal = bTx.filter(t => t.amount < 0 && (t.who === who || t.who === 'both')).reduce((s, t) => s + netAmount(t), 0)
               const d = bVal - aVal
               return (
                 <div key={who} style={{ marginBottom: 12, paddingBottom: 12, borderBottom: who === 'h' ? '1px solid var(--border)' : 'none' }}>
@@ -451,14 +455,14 @@ export default function AnalysisScreen({ transactions, fixedList = [], onToggleU
                 </button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', paddingBottom: 12 }}>
-                총 {categoryModal.list.length}건 · {formatKRW(categoryModal.list.reduce((s, t) => s + Math.abs(t.amount), 0))}
+                총 {modalList.length}건 · {formatKRW(modalList.reduce((s, t) => s + (t.excluded ? 0 : netAmount(t)), 0))}
               </div>
             </div>
             <div style={{ overflowY: 'auto', flex: 1, paddingBottom: 20 }}>
-              {categoryModal.list.length === 0 ? (
+              {modalList.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '32px 0', fontSize: 13, color: 'var(--text-secondary)' }}>내역이 없어요</div>
               ) : (
-                categoryModal.list.map(tx => (
+                modalList.map(tx => (
                   <TransactionItem
                     key={tx.id}
                     tx={tx}

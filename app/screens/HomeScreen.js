@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import TransactionItem from '@/app/components/TransactionItem'
 import TransactionFilter, { applyFilter } from '@/app/components/TransactionFilter'
-import { formatKRW, formatMan, filterByMember, fixedNameSet, isFixedTx, monthStats, comparePeriod, buildCutSuggestions } from '@/lib/data'
+import { formatKRW, formatMan, filterByMember, fixedNameSet, isFixedTx, monthStats, comparePeriod, buildCutSuggestions, sumPoints } from '@/lib/data'
 import { X } from 'lucide-react'
 
 const MONTHS = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월']
@@ -58,6 +58,8 @@ export default function HomeScreen({ transactions, fixedList, onToggleUnnecessar
     return d.getFullYear() === year && d.getMonth() === monthIdx
   })
   const active = monthList.filter(t => !t.excluded)
+  const monthPoints = sumPoints(monthList)
+  const yearPoints = sumPoints(memberTx.filter(t => new Date(t.date).getFullYear() === year))
   const fixedTx = active.filter(t => t.amount < 0 && isFixedTx(t, nameSet))
   const variableTx = active.filter(t => t.amount < 0 && !isFixedTx(t, nameSet))
   const incomeTx = active.filter(t => t.amount > 0)
@@ -139,6 +141,17 @@ export default function HomeScreen({ transactions, fixedList, onToggleUnnecessar
           </div>
         </div>
       </div>
+
+      {/* 포인트로 아낀 돈 */}
+      {monthPoints > 0 && (
+        <div className="card" style={{ marginTop: 10, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>🎁 포인트로 아낀 돈</span>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--green)' }}>{formatKRW(monthPoints)}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{year}년 누적 {formatKRW(yearPoints)}</div>
+          </div>
+        </div>
+      )}
 
       {/* 줄여볼 항목 */}
       {suggestions.length > 0 && (

@@ -1,13 +1,26 @@
 'use client'
 
 import { useState } from 'react'
-import { formatKRW, formatDate } from '@/lib/data'
+import { formatDate, pointsOf, netAmount, savePoints } from '@/lib/data'
 import TransactionDetailModal from './TransactionDetailModal'
 
 export default function TransactionItem({ tx, onToggleUnnecessary, onUpdate, onToggleExcluded, onToggleHidden, coupleId }) {
   const [showDetail, setShowDetail] = useState(false)
   const isIncome = tx.amount > 0
   const isExcluded = tx.excluded
+  const points = pointsOf(tx)
+  const gross = Math.abs(tx.amount)
+  const [savingPoints, setSavingPoints] = useState(false)
+
+  // 🎁 누르면 전액 포인트 ↔ 해제 (일부 금액만 쓴 내역은 실수로 지워지지 않게 상세에서 수정)
+  async function togglePoints() {
+    if (savingPoints) return
+    if (points > 0 && points < gross) { setShowDetail(true); return }
+    const next = points > 0 ? 0 : gross
+    setSavingPoints(true)
+    if (await savePoints(tx.id, next)) onUpdate && onUpdate({ ...tx, points_used: next })
+    setSavingPoints(false)
+  }
 
   return (
     <>
@@ -52,9 +65,21 @@ export default function TransactionItem({ tx, onToggleUnnecessary, onUpdate, onT
             color: isExcluded ? 'var(--text-tertiary)' : isIncome ? 'var(--green)' : 'var(--text-primary)',
             textDecoration: isExcluded ? 'line-through' : 'none',
           }}>
-            {isIncome ? '' : '-'}{Math.abs(tx.amount).toLocaleString()}원
+            {isIncome || netAmount(tx) === 0 ? '' : '-'}{netAmount(tx).toLocaleString()}원
           </div>
+          {points > 0 && (
+            <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+              🎁 {points.toLocaleString()}원 사용
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 6 }}>
+            {!isIncome && (
+              <div style={{ fontSize: 14, opacity: points > 0 ? 1 : 0.3 }}
+                onClick={e => { e.stopPropagation(); togglePoints() }}
+                title={points > 0 ? '포인트 사용 해제' : '포인트로 결제'}>
+                🎁
+              </div>
+            )}
             {!isIncome && (
               <div style={{ fontSize: 14, opacity: tx.unnecessary ? 1 : 0.3 }}
                 onClick={e => { e.stopPropagation(); onToggleUnnecessary && onToggleUnnecessary(tx.id) }}>
