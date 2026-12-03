@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { X, CheckCircle, AlertCircle } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, isOwnTransfer, CATEGORY_ICONS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, fetchAllRows, normalizeName } from '@/lib/data'
+import { supabase, getFixedExpenses, fixedNameSet, isFixedTx, mapBanksaladCategory, isOwnTransfer, isCardPayment, CATEGORY_ICONS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, fetchAllRows, normalizeName } from '@/lib/data'
 
 function todayParts() {
   const now = new Date()
@@ -142,10 +142,12 @@ export default function ImportModal({ onClose, onImport, onReview, coupleId, who
         const small = smallCatCol >= 0 ? row[smallCatCol] : ''
         const transfer = isOwnTransfer(big, small, typeCol >= 0 ? row[typeCol] : '')
 
+        const cardPayment = !transfer && amount < 0 && isCardPayment(big, small)
+
         // 카테고리: 같은 가게에 예전에 지정한 카테고리 > 뱅크샐러드 분류 변환
-        const prev = transfer ? null : learned[`${normalizeName(name)}|${amount > 0 ? '+' : '-'}`]
+        const prev = transfer || cardPayment ? null : learned[`${normalizeName(name)}|${amount > 0 ? '+' : '-'}`]
         if (prev) learnedHits++
-        const category = transfer ? '내계좌이체' : prev?.category || mapBanksaladCategory(big, small, amount)
+        const category = transfer ? '내계좌이체' : cardPayment ? '기타' : prev?.category || mapBanksaladCategory(big, small, amount)
         const icon = prev?.icon || CATEGORY_ICONS[category] || (amount > 0 ? '💰' : '💳')
         const payment = paymentCol >= 0 ? String(row[paymentCol] || '').trim() : ''
         const memo = memoCol >= 0 ? String(row[memoCol] || '').trim() : ''
@@ -157,9 +159,9 @@ export default function ImportModal({ onClose, onImport, onReview, coupleId, who
           category,
           icon,
           who: who || 'h',
-          recurring: !transfer && isFixedTx({ name }, fixedNames),
+          recurring: !transfer && !cardPayment && isFixedTx({ name }, fixedNames),
           unnecessary: false,
-          excluded: transfer, // 내계좌이체는 목록엔 보이되 합계에서 제외
+          excluded: transfer || cardPayment, // 내계좌이체·카드대금은 목록엔 보이되 합계에서 제외
           hidden: false,
           couple_id: coupleId,
           memo,
@@ -188,7 +190,7 @@ export default function ImportModal({ onClose, onImport, onReview, coupleId, who
         if (existingMap[key]) {
           dupTxs.push(tx)
           // 예전에 가져온 내계좌이체가 합계에 포함돼 있으면 제외 처리 대상
-          if (tx.excluded) existingMap[key].filter(t => !t.excluded).forEach(t => fixIds.push(t.id))
+          if (tx.category === '내계좌이체') existingMap[key].filter(t => !t.excluded).forEach(t => fixIds.push(t.id))
         } else newTxs.push(tx)
       }
 
@@ -328,7 +330,7 @@ export default function ImportModal({ onClose, onImport, onReview, coupleId, who
 
               {(transferFixIds.length > 0 || learnedCount > 0 || parsed.some(t => t.excluded)) && (
                 <div style={{ padding: '10px 12px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', marginBottom: 12, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
-                  {parsed.some(t => t.excluded) && <div>↔️ 내계좌이체 {parsed.filter(t => t.excluded).length}건은 합계에서 제외돼요</div>}
+                  {parsed.some(t => t.excluded) && <div>↔️ 내계좌이체·카드대금 {parsed.filter(t => t.excluded).length}건은 합계에서 제외돼요</div>}
                   {transferFixIds.length > 0 && <div>↔️ 이미 있는 내계좌이체 {transferFixIds.length}건을 합계에서 제외해요</div>}
                   {learnedCount > 0 && <div>🏷️ {learnedCount}건은 예전에 지정한 카테고리로 넣어요</div>}
                 </div>
