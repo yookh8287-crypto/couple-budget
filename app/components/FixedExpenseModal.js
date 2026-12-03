@@ -4,8 +4,8 @@ import { useState, useEffect } from 'react'
 import { X, Plus, Trash2, Check, Pencil } from 'lucide-react'
 import { supabase, syncRecurringFlag, notifyDataChanged } from '@/lib/data'
 
-const CATEGORIES = ['식비', '외식', '카페', '교통', '주거', '구독', '건강', '의료', '여가', '쇼핑', '교육', '금융', '기타']
-const ICONS = { '식비': '🛒', '외식': '🍽️', '카페': '☕', '교통': '⛽', '주거': '🏠', '구독': '📺', '건강': '🏋️', '의료': '🏥', '여가': '🎮', '쇼핑': '🛍️', '교육': '📚', '금융': '💳', '기타': '💳' }
+const CATEGORIES = ['식비', '외식', '카페', '교통', '주거', '건강', '여가', '쇼핑', '금융', '기타']
+const ICONS = { '식비': '🛒', '외식': '🍽️', '카페': '☕', '교통': '⛽', '주거': '🏠', '건강': '🏥', '여가': '🎮', '쇼핑': '🛍️', '금융': '💳', '기타': '💳' }
 
 export default function FixedExpenseModal({ onClose, coupleId, onChange }) {
   const [fixedList, setFixedList] = useState([])

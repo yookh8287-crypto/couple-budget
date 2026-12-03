@@ -6,15 +6,14 @@ import { supabase } from '@/lib/data'
 
 const EXPENSE_CATEGORIES = [
   { name: '식비', icon: '🛒' }, { name: '외식', icon: '🍽️' }, { name: '카페', icon: '☕' },
-  { name: '교통', icon: '⛽' }, { name: '주거', icon: '🏠' }, { name: '구독', icon: '📺' },
-  { name: '건강', icon: '🏋️' }, { name: '의료', icon: '🏥' }, { name: '여가', icon: '🎮' },
-  { name: '쇼핑', icon: '🛍️' }, { name: '교육', icon: '📚' }, { name: '금융', icon: '💳' },
+  { name: '교통', icon: '⛽' }, { name: '주거', icon: '🏠' },
+  { name: '건강', icon: '🏥' }, { name: '여가', icon: '🎮' },
+  { name: '쇼핑', icon: '🛍️' }, { name: '금융', icon: '💳' },
   { name: '기타', icon: '💳' },
 ]
 
 const INCOME_CATEGORIES = [
-  { name: '급여', icon: '💰' }, { name: '상여금', icon: '🎁' }, { name: '이자', icon: '🏦' },
-  { name: '용돈', icon: '💵' }, { name: '환급', icon: '↩️' }, { name: '기타수입', icon: '💸' },
+  { name: '급여', icon: '💰' }, { name: '기타수입', icon: '💸' }, { name: '환급', icon: '↩️' },
 ]
 
 const PAYMENT_METHODS = [

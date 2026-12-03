@@ -6,8 +6,8 @@ import PointField from './PointField'
 import { supabase, CATEGORY_ICONS, normalizeName, notifyDataChanged, pointsOf } from '@/lib/data'
 
 const FALLBACK = {
-  expense: ['식비', '외식', '카페', '교통', '주거', '구독', '건강', '의료', '여가', '쇼핑', '교육', '금융', '기타'],
-  income: ['급여', '상여금', '이자', '용돈', '환급', '기타수입'],
+  expense: ['식비', '외식', '카페', '교통', '주거', '건강', '여가', '쇼핑', '금융', '기타'],
+  income: ['급여', '기타수입', '환급'],
 }
 
 // 가져온 새 내역을 한 장씩 넘기며 카테고리·메모 확인

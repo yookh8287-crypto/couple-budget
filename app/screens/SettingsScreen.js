@@ -7,17 +7,16 @@ import { supabase } from '@/lib/data'
 const DEFAULT_EXPENSE_CATS = [
   { name: '식비', icon: '🛒', type: 'expense' }, { name: '외식', icon: '🍽️', type: 'expense' },
   { name: '카페', icon: '☕', type: 'expense' }, { name: '교통', icon: '⛽', type: 'expense' },
-  { name: '주거', icon: '🏠', type: 'expense' }, { name: '구독', icon: '📺', type: 'expense' },
-  { name: '건강', icon: '🏋️', type: 'expense' }, { name: '의료', icon: '🏥', type: 'expense' },
+  { name: '주거', icon: '🏠', type: 'expense' },
+  { name: '건강', icon: '🏥', type: 'expense' },
   { name: '여가', icon: '🎮', type: 'expense' }, { name: '쇼핑', icon: '🛍️', type: 'expense' },
-  { name: '교육', icon: '📚', type: 'expense' }, { name: '금융', icon: '💳', type: 'expense' },
+  { name: '금융', icon: '💳', type: 'expense' },
   { name: '기타', icon: '💳', type: 'expense' },
 ]
 
 const DEFAULT_INCOME_CATS = [
-  { name: '급여', icon: '💰', type: 'income' }, { name: '상여금', icon: '🎁', type: 'income' },
-  { name: '이자', icon: '🏦', type: 'income' }, { name: '용돈', icon: '💵', type: 'income' },
-  { name: '환급', icon: '↩️', type: 'income' }, { name: '기타수입', icon: '💸', type: 'income' },
+  { name: '급여', icon: '💰', type: 'income' }, { name: '기타수입', icon: '💸', type: 'income' },
+  { name: '환급', icon: '↩️', type: 'income' },
 ]
 
 function formatDateTimeKR(isoStr) {
