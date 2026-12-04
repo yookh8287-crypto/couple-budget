@@ -9,16 +9,18 @@ export default function TransactionItem({ tx, onToggleUnnecessary, onUpdate, onT
   const isIncome = tx.amount > 0
   const isExcluded = tx.excluded
   const points = pointsOf(tx)
-  const gross = Math.abs(tx.amount)
+  const base = tx.origin || tx // 할부 회차면 원본 내역
   const [savingPoints, setSavingPoints] = useState(false)
 
   // 🎁 누르면 전액 포인트 ↔ 해제 (일부 금액만 쓴 내역은 실수로 지워지지 않게 상세에서 수정)
   async function togglePoints() {
     if (savingPoints) return
-    if (points > 0 && points < gross) { setShowDetail(true); return }
-    const next = points > 0 ? 0 : gross
+    const used = pointsOf(base)
+    const gross = Math.abs(base.amount)
+    if (used > 0 && used < gross) { setShowDetail(true); return }
+    const next = used > 0 ? 0 : gross
     setSavingPoints(true)
-    if (await savePoints(tx.id, next)) onUpdate && onUpdate({ ...tx, points_used: next })
+    if (await savePoints(base.id, next)) onUpdate && onUpdate({ ...base, points_used: next })
     setSavingPoints(false)
   }
 
@@ -49,6 +51,7 @@ export default function TransactionItem({ tx, onToggleUnnecessary, onUpdate, onT
             {tx.who === 'h' && <span className="badge badge-h">남편</span>}
             {tx.who === 'w' && <span className="badge badge-w">아내</span>}
             {tx.recurring && <span className="badge badge-rec">정기</span>}
+            {tx.installment && <span className="badge" style={{ background: 'var(--blue-light)', color: 'var(--blue)', flexShrink: 0 }}>할부 {tx.installment.no}/{tx.installment.total}</span>}
             {tx.unnecessary && <span className="badge badge-bad">불필요</span>}
             {isExcluded && <span className="badge" style={{ background: 'var(--bg-tertiary)', color: 'var(--text-tertiary)' }}>제외</span>}
           </div>
@@ -97,7 +100,7 @@ export default function TransactionItem({ tx, onToggleUnnecessary, onUpdate, onT
 
       {showDetail && (
         <TransactionDetailModal
-          tx={tx}
+          tx={base}
           coupleId={coupleId}
           onClose={() => setShowDetail(false)}
           onUpdate={(updated) => { onUpdate && onUpdate(updated); setShowDetail(false) }}

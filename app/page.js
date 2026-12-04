@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Home, List, PieChart, Settings, Plus, CalendarCheck } from 'lucide-react'
 import HomeScreen from './screens/HomeScreen'
 import TransactionScreen from './screens/TransactionScreen'
@@ -12,7 +12,7 @@ import ImportModal from './components/ImportModal'
 import ReviewModal from './components/ReviewModal'
 import AuthScreen from './components/AuthScreen'
 import CoupleSetup from './components/CoupleSetup'
-import { getTransactions, addTransaction, toggleUnnecessary, getFixedExpenses, supabase } from '../lib/data'
+import { getTransactions, addTransaction, toggleUnnecessary, getFixedExpenses, expandInstallments, supabase } from '../lib/data'
 import { getUser, getProfile, signOut } from '../lib/auth'
 import './globals.css'
 
@@ -26,6 +26,13 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [fixedList, setFixedList] = useState([])
+  const viewTx = useMemo(() => expandInstallments(transactions), [transactions]) // 할부를 달마다 나눈 목록 (화면용)
+
+  // 할부 회차를 눌러도 원본 내역을 찾음
+  function findTx(id) {
+    const t = viewTx.find(t => t.id === id)
+    return t?.origin || t
+  }
 
   useEffect(() => {
     checkAuth()
@@ -79,24 +86,24 @@ export default function App() {
   }
 
   async function handleToggleUnnecessary(id) {
-    const tx = transactions.find(t => t.id === id)
+    const tx = findTx(id)
     if (!tx) return
-    await toggleUnnecessary(id, !tx.unnecessary)
-    setTransactions(prev => prev.map(t => t.id === id ? { ...t, unnecessary: !t.unnecessary } : t))
+    await toggleUnnecessary(tx.id, !tx.unnecessary)
+    setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, unnecessary: !tx.unnecessary } : t))
   }
 
   async function handleToggleHidden(id) {
-    const tx = transactions.find(t => t.id === id)
+    const tx = findTx(id)
     if (!tx) return
     const { error } = await supabase.from('transactions').update({ hidden: !tx.hidden }).eq('id', tx.id)
-    if (!error) setTransactions(prev => prev.map(t => t.id === id ? { ...t, hidden: !t.hidden } : t))
+    if (!error) setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, hidden: !tx.hidden } : t))
   }
 
   async function handleToggleExcluded(id) {
-    const tx = transactions.find(t => t.id === id)
+    const tx = findTx(id)
     if (!tx) return
     const { error } = await supabase.from('transactions').update({ excluded: !tx.excluded }).eq('id', tx.id)
-    if (!error) setTransactions(prev => prev.map(t => t.id === id ? { ...t, excluded: !t.excluded } : t))
+    if (!error) setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, excluded: !tx.excluded } : t))
   }
 
   async function handleAddTransaction(tx) {
@@ -141,10 +148,10 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {activeTab === 'home' && <HomeScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} coupleId={profile.couple_id} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} />}
-      {activeTab === 'transactions' && <TransactionScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
-      {activeTab === 'fixed' && <FixedScreen transactions={transactions} fixedList={fixedList} coupleId={profile.couple_id} />}
-      {activeTab === 'analysis' && <AnalysisScreen transactions={transactions} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
+      {activeTab === 'home' && <HomeScreen transactions={viewTx} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} coupleId={profile.couple_id} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} />}
+      {activeTab === 'transactions' && <TransactionScreen transactions={viewTx} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
+      {activeTab === 'fixed' && <FixedScreen transactions={viewTx} fixedList={fixedList} coupleId={profile.couple_id} />}
+      {activeTab === 'analysis' && <AnalysisScreen transactions={viewTx} fixedList={fixedList} onToggleUnnecessary={handleToggleUnnecessary} onUpdate={handleUpdateTransaction} onToggleExcluded={handleToggleExcluded} onToggleHidden={handleToggleHidden} coupleId={profile.couple_id} />}
       {activeTab === 'settings' && <SettingsScreen onImport={() => setShowImport(true)} onSignOut={handleSignOut} user={user} profile={profile} coupleId={profile.couple_id} />}
       {showAdd && <AddTransactionModal onClose={() => setShowAdd(false)} onAdd={handleAddTransaction} />}
       {showImport && <ImportModal onClose={() => setShowImport(false)} onImport={handleImport} onReview={list => { setShowImport(false); setReviewList(list) }} coupleId={profile.couple_id} who={profile.role} userId={user.id} />}

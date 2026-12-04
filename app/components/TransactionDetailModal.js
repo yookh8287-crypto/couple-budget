@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { X, Check } from 'lucide-react'
 import PointField from './PointField'
+import InstallmentField from './InstallmentField'
 import { supabase, syncRecurringFlag, notifyDataChanged, pointsOf, EXPENSE_CATEGORIES, INCOME_CATEGORIES } from '@/lib/data'
 
 function Toggle({ value, onChange }) {
@@ -29,18 +30,24 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
   const [excluded, setExcluded] = useState(tx.excluded || false)
   const [recurring, setRecurring] = useState(tx.recurring || false)
   const [points, setPoints] = useState(pointsOf(tx))
+  const [months, setMonths] = useState(tx.installment_months || 1)
   const [saving, setSaving] = useState(false)
-  const [sameNameCount, setSameNameCount] = useState(0)
-  const [applyAll, setApplyAll] = useState(true)
+  const [laterCount, setLaterCount] = useState(0)
+  const [applyLater, setApplyLater] = useState(false)
   const categories = isIncome ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
 
-  // 같은 가게(이름) 다른 내역 수 — 카테고리 일괄 변경용
+  // 이 날짜 이후의 같은 이름 내역만 (지난 내역은 건드리지 않음)
+  const laterSameName = useCallback(query => {
+    const q = query.eq('couple_id', coupleId).eq('name', tx.name).gt('date', tx.date)
+    return tx.amount > 0 ? q.gt('amount', 0) : q.lt('amount', 0)
+  }, [coupleId, tx.name, tx.date, tx.amount])
+
+  // 이후 같은 이름 내역 수 — 카테고리 함께 변경용
   useEffect(() => {
     if (!coupleId) return
-    supabase.from('transactions').select('id', { count: 'exact', head: true })
-      .eq('couple_id', coupleId).eq('name', tx.name).neq('id', tx.id)
-      .then(({ count }) => setSameNameCount(count || 0))
-  }, [coupleId, tx.id, tx.name])
+    laterSameName(supabase.from('transactions').select('id', { count: 'exact', head: true }))
+      .then(({ count }) => setLaterCount(count || 0))
+  }, [coupleId, laterSameName])
 
   const categoryChanged = category !== (tx.category || '')
 
@@ -50,6 +57,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
       const icon = categories.find(c => c.name === category)?.icon || tx.icon
       const updates = { category, icon, memo, unnecessary, excluded, recurring }
       if (points !== pointsOf(tx)) updates.points_used = points
+      if (months !== (tx.installment_months || 1)) updates.installment_months = months
 
       const { error } = await supabase.from('transactions').update(updates).eq('id', tx.id)
       if (error) throw error
@@ -69,7 +77,7 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
           await supabase.from('fixed_expenses').insert({
             couple_id: coupleId,
             name: tx.name,
-            amount: tx.amount, // 지출은 음수, 수입은 양수 그대로 유지
+            amount: Math.round(tx.amount / months), // 할부면 한 달 금액
             category: category,
             icon: icon,
             who: tx.who || 'both',
@@ -86,11 +94,11 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
           .eq('name', tx.name)
       }
 
-      // 같은 가게 내역도 같은 카테고리로 (다음 가져오기부터도 이 카테고리로 들어감)
-      const bulk = categoryChanged && applyAll && sameNameCount > 0
+      // 선택한 경우에만, 이후 같은 이름 내역도 같은 카테고리로
+      const bulk = categoryChanged && applyLater && laterCount > 0
       if (bulk) {
-        await supabase.from('transactions').update({ category, icon })
-          .eq('couple_id', coupleId).eq('name', tx.name)
+        const { error: bulkError } = await laterSameName(supabase.from('transactions').update({ category, icon }))
+        if (bulkError) throw bulkError
       }
 
       if (recurring !== !!tx.recurring) {
@@ -110,15 +118,23 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 50, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
-      <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 430, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
+      <div style={{ background: 'var(--bg-primary)', borderRadius: '20px 20px 0 0', width: '100%', maxWidth: 430, maxHeight: '90vh', display: 'flex', flexDirection: 'column' }} onClick={e => e.stopPropagation()}>
 
-        {/* 헤더 */}
-        <div style={{ padding: '20px 20px 16px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        {/* 헤더 (저장 버튼 항상 보이게 고정) */}
+        <div style={{ flexShrink: 0, padding: '14px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 17, fontWeight: 700 }}>내역 상세</span>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={22} /></button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <button onClick={handleSave} disabled={saving} style={{
+              padding: '10px 18px', borderRadius: 'var(--radius-sm)', background: 'var(--blue)', color: 'white', border: 'none',
+              fontSize: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
+            }}>
+              <Check size={16} /> {saving ? '저장 중...' : '저장'}
+            </button>
+            <button onClick={onClose} aria-label="닫기" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', display: 'flex' }}><X size={22} /></button>
+          </div>
         </div>
 
-        <div style={{ padding: '20px 20px 32px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '20px 20px 32px', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
           {/* 거래 요약 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '16px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)' }}>
@@ -150,10 +166,10 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
             </div>
           </div>
 
-          {categoryChanged && sameNameCount > 0 && (
+          {categoryChanged && laterCount > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'var(--blue-light)', borderRadius: 'var(--radius-sm)', marginTop: -8 }}>
-              <span style={{ fontSize: 13, color: 'var(--blue)', fontWeight: 600 }}>같은 가게 내역 {sameNameCount}건도 함께 변경</span>
-              <Toggle value={applyAll} onChange={() => setApplyAll(v => !v)} />
+              <span style={{ fontSize: 13, color: 'var(--blue)', fontWeight: 600 }}>이후 같은 이름 내역 {laterCount}건도 함께 변경</span>
+              <Toggle value={applyLater} onChange={() => setApplyLater(v => !v)} />
             </div>
           )}
 
@@ -172,11 +188,13 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
             />
           </div>
 
+          {!isIncome && <InstallmentField total={Math.abs(tx.amount)} value={months} onChange={setMonths} />}
+
           {!isIncome && <PointField total={Math.abs(tx.amount)} value={points} onChange={setPoints} />}
 
           {/* 토글 옵션 - 지출만 */}
           {!isIncome && (
-            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', flexShrink: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>🚩 불필요한 소비</div>
@@ -202,16 +220,6 @@ export default function TransactionDetailModal({ tx, coupleId, onClose, onUpdate
               </div>
             </div>
           )}
-
-          {/* 저장 버튼 */}
-          <button onClick={handleSave} disabled={saving} style={{
-            width: '100%', padding: '16px', borderRadius: 'var(--radius-md)',
-            background: 'var(--blue)', color: 'white', border: 'none',
-            fontSize: 16, fontWeight: 700, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-          }}>
-            <Check size={18} /> {saving ? '저장 중...' : '저장하기'}
-          </button>
         </div>
       </div>
     </div>

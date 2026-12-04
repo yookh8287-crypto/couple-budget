@@ -3,13 +3,14 @@
 import { useState, useRef } from 'react'
 import { X, ChevronLeft, ChevronRight, Check } from 'lucide-react'
 import PointField from './PointField'
+import InstallmentField from './InstallmentField'
 import { supabase, EXPENSE_CATEGORIES, INCOME_CATEGORIES, normalizeName, notifyDataChanged, pointsOf } from '@/lib/data'
 
 // 가져온 새 내역을 한 장씩 넘기며 카테고리·메모 확인
 export default function ReviewModal({ list, onClose }) {
   const [idx, setIdx] = useState(0)
   const [drafts, setDrafts] = useState(() =>
-    Object.fromEntries(list.map(t => [t.id, { category: t.category, icon: t.icon, memo: t.memo || '', points: pointsOf(t), touched: false }]))
+    Object.fromEntries(list.map(t => [t.id, { category: t.category, icon: t.icon, memo: t.memo || '', points: pointsOf(t), months: t.installment_months || 1, touched: false }]))
   )
   const [saving, setSaving] = useState(false)
   const savedRef = useRef({}) // 이 화면에서 이미 저장한 값
@@ -41,13 +42,18 @@ export default function ReviewModal({ list, onClose }) {
     setDrafts(prev => ({ ...prev, [tx.id]: { ...prev[tx.id], points, touched: true } }))
   }
 
+  function setMonths(months) {
+    setDrafts(prev => ({ ...prev, [tx.id]: { ...prev[tx.id], months, touched: true } }))
+  }
+
   // 바뀐 것만 저장
   async function saveCurrent() {
     const d = drafts[tx.id]
-    const base = savedRef.current[tx.id] || { category: tx.category, memo: tx.memo || '', points: pointsOf(tx) }
-    if (d.category === base.category && d.memo === base.memo && d.points === base.points) return true
+    const base = savedRef.current[tx.id] || { category: tx.category, memo: tx.memo || '', points: pointsOf(tx), months: tx.installment_months || 1 }
+    if (d.category === base.category && d.memo === base.memo && d.points === base.points && d.months === base.months) return true
     const updates = { category: d.category, icon: d.icon, memo: d.memo }
     if (d.points !== base.points) updates.points_used = d.points
+    if (d.months !== base.months) updates.installment_months = d.months
     const { error } = await supabase.from('transactions').update(updates).eq('id', tx.id)
     if (error) {
       console.error(error)
@@ -128,7 +134,8 @@ export default function ReviewModal({ list, onClose }) {
           />
 
           {tx.amount < 0 && (
-            <div style={{ marginTop: 18 }}>
+            <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <InstallmentField total={Math.abs(tx.amount)} value={draft.months} onChange={setMonths} />
               <PointField key={tx.id} total={Math.abs(tx.amount)} value={draft.points} onChange={setPoints} />
             </div>
           )}
